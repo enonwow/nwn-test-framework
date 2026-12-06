@@ -15,7 +15,7 @@
 | [nwn-test-smoke](../skills/nwn-test-smoke/SKILL.md) | From a module to a PASS: bot, build, run, judge |
 | [nwn-test-window](../skills/nwn-test-window/SKILL.md) | NUI windows: one shot per state, window checks, UI scale |
 | [nwn-test-input](../skills/nwn-test-input/SKILL.md) | Real clicks, hover, drag, wheel, typing and keys into the own client |
-| [nwn-test-review](../skills/nwn-test-review/SKILL.md) | Stub: review tools not available yet |
+| [nwn-test-review](../skills/nwn-test-review/SKILL.md) | Open every frame, ANALYSIS.md + analysis_check, independent reviewer + review_check |
 
 ## References
 
