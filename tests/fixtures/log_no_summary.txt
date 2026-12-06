@@ -1,0 +1,4 @@
+[00:00:01] Loading module synth
+[00:00:02] SMOKE PASS entering_is_pc
+[00:00:03] SMOKE shot opened code 1
+[00:00:03] SMOKE shot again code 1

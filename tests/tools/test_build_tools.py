@@ -1,0 +1,181 @@
+"""config, erf, gff, make_test_mod and doctor. Run: python -B -m unittest discover tests"""
+import contextlib
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from . import synth
+import config  # noqa: E402  (synth puts tools/ on sys.path)
+import doctor  # noqa: E402
+import erf  # noqa: E402
+import gff  # noqa: E402
+import make_test_mod  # noqa: E402
+
+GOOD = {'nwn_root': 'C:/Games/NWN', 'nwn_home': 'C:/Games/NWN-home', 'script_compiler': 'comp.exe',
+        'test_monitor': 'primary', 'qualified_exe_sha256': ['A' * 64], 'profiles_dir': 'profiles', 'runs_dir': 'runs'}
+
+
+def quiet(main, *args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = main(['tool', *map(str, args)])
+    return code, out.getvalue()
+
+
+class TmpCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = synth.tmpdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class Config(TmpCase):
+    # FAILS WHEN: a missing file, bad JSON, missing/empty key or bad SHA list loads without an error naming it
+    def write(self, data):
+        path = self.tmp / 'nwntf.json'
+        path.write_text(data if isinstance(data, str) else json.dumps(data), encoding='utf-8')
+        return path
+
+    def test_errors_name_the_key(self):
+        with self.assertRaisesRegex(config.ConfigError, 'config not found'):
+            config.load(self.tmp / 'none.json')
+        with self.assertRaisesRegex(config.ConfigError, 'not valid JSON'):
+            config.load(self.write('{nope'))
+        for key in config.KEYS:
+            bad = dict(GOOD)
+            del bad[key]
+            with self.assertRaisesRegex(config.ConfigError, f'key missing: {key}'):
+                config.load(self.write(bad))
+        with self.assertRaisesRegex(config.ConfigError, 'empty or not a string: nwn_root'):
+            config.load(self.write(dict(GOOD, nwn_root=' ')))
+        with self.assertRaisesRegex(config.ConfigError, 'invalid: qualified_exe_sha256'):
+            config.load(self.write(dict(GOOD, qualified_exe_sha256=['abc'])))
+        self.assertEqual(quiet(config.main, '--config', self.tmp / 'none.json')[0], 2)
+
+    def test_valid(self):
+        cfg = config.load(self.write(GOOD))
+        self.assertEqual(Path(cfg['runs_dir']), (self.tmp / 'runs').resolve())
+        self.assertEqual(cfg['qualified_exe_sha256'], ['a' * 64])
+        self.assertEqual(config.game_exe(cfg), Path('C:/Games/NWN/bin/win32/nwmain.exe'))
+        exe = self.tmp / 'x.exe'
+        exe.write_bytes(b'abc')
+        self.assertEqual(config.exe_sha256(exe), hashlib.sha256(b'abc').hexdigest())
+
+
+class ErfGff(TmpCase):
+    # FAILS WHEN: a module written and read back loses or changes a resource or a module.ifo field
+    def test_round_trip(self):
+        path = synth.make_module(self.tmp)
+        mod = erf.read(path)
+        self.assertEqual(mod.ftype, b'MOD ')
+        raw = mod.find('module', erf.TYPES['ifo'])
+        ftype, top = gff.parse(raw)
+        self.assertEqual(gff.dump(ftype, top), raw)
+        self.assertEqual(gff.get_resref(top, 'Mod_OnClientEntr'), 'orig_enter')
+        self.assertEqual(gff.get_string(top, 'Mod_Tag'), 'SYNTH')
+        self.assertEqual([gff.get_string(s, 'Mod_Hak') for s in top.field('Mod_HakList')[2]], ['h1', 'h2'])
+        self.assertEqual(top.field('Mod_Inner')[2].field('A')[2], (-7).to_bytes(4, 'little', signed=True))
+        gff.set_resref(top, 'Mod_OnClientEntr', 'st_boot')
+        mod.put('module', erf.TYPES['ifo'], gff.dump(ftype, top))
+        mod.put('extra', erf.TYPES['nss'], b'// x')
+        mod.drop('orig_enter', erf.TYPES['nss'])
+        erf.write(self.tmp / 'b.mod', mod)
+        back = erf.read(self.tmp / 'b.mod')
+        self.assertEqual([r[:2] for r in back.res], [['module', 2014], ['extra', 2009]])
+        self.assertEqual(gff.get_resref(gff.parse(back.find('module', 2014))[1], 'Mod_OnClientEntr'), 'st_boot')
+
+    def test_bad_input(self):
+        with self.assertRaises(erf.ErfError):
+            erf.parse(b'MOD V9.9' + bytes(200))
+        with self.assertRaises(gff.GffError):
+            gff.parse(b'IFO V1.0' + bytes(60))
+
+
+def fake_nim(cmd, **_kw):
+    """Stands in for nwn_script_comp: writes <name>.ncs into the -d folder; a source with 'nope' fails."""
+    out = Path(cmd[cmd.index('-d') + 1])
+    bad = [Path(c) for c in cmd if c.endswith('.nss') and b'nope' in Path(c).read_bytes()]
+    for src in (Path(c) for c in cmd if c.endswith('.nss')):
+        if src not in bad:
+            (out / (src.stem + '.ncs')).write_bytes(b'NCS V1.0' + src.stem.encode())
+    return subprocess.CompletedProcess(cmd, 1 if bad else 0, '', ''.join(f'{b.name}: ERROR\n' for b in bad))
+
+
+class MakeTestMod(TmpCase):
+    # FAILS WHEN: the copy is not hooked through st_boot, misses compiled scripts, keeps a failed build, or the source changes
+    def build(self, bot_text=b'#include "lib_selftest"\nvoid main() { StDone(); }\n', on_enter='orig_enter', comp='nwn_script_comp.exe',
+              runner=fake_nim):
+        src = synth.make_module(self.tmp, on_enter)
+        bot = self.tmp / 'my_bot.nss'
+        bot.write_bytes(bot_text)
+        (self.tmp / comp).write_bytes(b'')
+        cfg = synth.write_config(self.tmp, self.tmp / comp)
+        before = hashlib.sha256(src.read_bytes()).hexdigest()
+        out = self.tmp / 'out' / 'test.mod'
+        with mock.patch.object(make_test_mod.subprocess, 'run', side_effect=runner):
+            code, text = quiet(make_test_mod.main, '--module', src, '--bot', bot, '--entry', 'my_bot', '--out', out, '--config', cfg)
+        self.assertEqual(hashlib.sha256(src.read_bytes()).hexdigest(), before)
+        return code, text, out
+
+    def test_builds_and_hooks(self):
+        code, text, out = self.build()
+        self.assertEqual(code, 0, text)
+        self.assertIn('MAKE PASS', text)
+        self.assertIn('original=orig_enter', text)
+        mod = erf.read(out)
+        self.assertEqual(gff.get_resref(gff.parse(mod.find('module', 2014))[1], 'Mod_OnClientEntr'), 'st_boot')
+        boot = mod.find('st_boot', 2009).decode()
+        self.assertLess(boot.index('"orig_enter"'), boot.index('"my_bot"'))
+        for name in ('st_boot', 'my_bot'):
+            self.assertIsNotNone(mod.find(name, 2010), name)
+        self.assertIsNone(mod.find('st_core', 2010))   # include-only files are not compiled
+        for name in ('lib_selftest', 'st_core', 'st_shot', 'my_bot', 'orig_enter'):
+            self.assertIsNotNone(mod.find(name, 2009), name)
+
+    def test_no_original_handler(self):
+        code, text, out = self.build(on_enter='')
+        self.assertEqual(code, 0, text)
+        self.assertEqual(erf.read(out).find('st_boot', 2009).decode().count('ExecuteScript'), 1)
+
+    def test_compile_error_fails(self):
+        code, text, out = self.build(bot_text=b'void main() { nope; }\n')
+        self.assertEqual(code, 1)
+        self.assertIn('my_bot.nss: ERROR', text)
+        self.assertFalse(out.exists())
+
+    def test_mg_report(self):
+        def fake_mg(cmd, **kw):
+            self.assertEqual(cmd[1:3], ['--json', 'compile'])
+            self.assertIn('NWN_ROOT', kw['env'])
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({'failed': 1, 'errors': ['my_bot.nss(1): ERROR']}), '')
+        code, text, out = self.build(comp='mg.exe', runner=fake_mg)
+        self.assertEqual(code, 1)
+        self.assertIn('my_bot.nss(1): ERROR', text)
+
+    def test_usage(self):
+        self.assertEqual(quiet(make_test_mod.main)[0], 2)
+        src = synth.make_module(self.tmp)
+        self.assertEqual(quiet(make_test_mod.main, '--module', src, '--bot', src, '--entry', 'x', '--out', src)[0], 2)
+
+
+class Doctor(TmpCase):
+    # FAILS WHEN: a missing config or test monitor passes, or a primary test monitor gives no WARN
+    def test_missing_config_fails(self):
+        with mock.patch.object(doctor, 'answers', return_value=(True, '5.1.0')):
+            code, out = quiet(doctor.main, '--config', self.tmp / 'none.json')
+        self.assertEqual(code, 1)
+        self.assertIn('DOCTOR FAIL config: config not found', out)
+        self.assertRegex(out.splitlines()[-1], r'^DOCTOR FAIL pass=\d+ warn=\d+ fail=1$')
+
+    def test_monitor(self):
+        shown = [('\\\\.\\DISPLAY1', True), ('\\\\.\\DISPLAY2', False)]
+        with mock.patch.object(doctor, 'monitors', return_value=shown):
+            self.assertEqual(doctor.check_monitor('primary')[0], 'WARN')
+            self.assertEqual(doctor.check_monitor('\\\\.\\DISPLAY2')[0], 'PASS')
+            self.assertEqual(doctor.check_monitor('\\\\.\\DISPLAY9')[0], 'FAIL')

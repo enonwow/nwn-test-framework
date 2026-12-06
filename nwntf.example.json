@@ -1,0 +1,9 @@
+{
+  "nwn_root": "C:/Games/Neverwinter Nights",
+  "nwn_home": "C:/Games/NWN-home",
+  "script_compiler": "C:/Tools/neverwinter/nwn_script_comp.exe",
+  "test_monitor": "primary",
+  "qualified_exe_sha256": [],
+  "profiles_dir": "profiles",
+  "runs_dir": "runs"
+}

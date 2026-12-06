@@ -1,0 +1,5 @@
+[00:00:01] Loading module synth
+[00:00:02] SMOKE PASS entering_is_pc
+[00:00:02] SMOKE FAIL window_built my_window | window not built (token 0, geometry 0x0)
+[00:00:03] OTHER FAIL not_this_bot
+[00:00:05] SMOKE SUMMARY 2 checks, 1 FAIL

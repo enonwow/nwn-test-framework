@@ -1,0 +1,52 @@
+# Final checks of runner/run.ps1 (dot-sourced): client logs into the run folder, shot lines vs frames, result lines, exit flag.
+
+# default = the bot library's shot line "<PREFIX> shot <name> code <N>"; a Python-style (?P<code>...) group is accepted too
+$DefaultShotPattern = '^\S+ shot \S+ code (?<code>\d+)\b'
+
+function Save-ClientLogs([string]$P, [string]$Out) {
+  Copy-Item -LiteralPath (Join-Path $P 'logs\nwclientLog1.txt') -Destination $Out -ErrorAction SilentlyContinue
+  Copy-Item -Path (Join-Path $P 'logs\nwengineLog*.txt') -Destination $Out -ErrorAction SilentlyContinue   # script VM errors
+}
+
+# every shot line of the bot needs its own code and a sig_<code>.png frame. Returns @{ Verdict = PASS|FAIL|SKIP; Line }
+function Test-ShotLines([string]$Out, [string]$Pattern) {
+  if (-not $Pattern) { $Pattern = $DefaultShotPattern }
+  $rx = New-Object regex ($Pattern -replace '\(\?P<', '(?<')
+  $log = Join-Path $Out 'nwclientLog1.txt'
+  if (-not (Test-Path -LiteralPath $log)) { $log = @(Get-ChildItem -LiteralPath $Out -Recurse -Filter nwclientLog1.txt -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { $_.FullName })[0] }
+  if (-not $log) { return @{ Verdict = 'SKIP'; Line = "POSTCHECK SKIP missing_shots: no nwclientLog1.txt under $Out" } }
+  $shots = @()
+  foreach ($ln in [IO.File]::ReadAllLines($log)) {
+    $msg = $ln -replace '^\[[^\]]*\] ?', ''
+    $m = $rx.Match($msg)
+    if ($m.Success) { $shots += , @([int]$m.Groups['code'].Value, $msg.Substring(0, [Math]::Min(70, $msg.Length))) }
+  }
+  if (-not $shots) { return @{ Verdict = 'SKIP'; Line = "POSTCHECK SKIP missing_shots: no shot line matches $Pattern" } }
+  $frames = @{}
+  foreach ($f in Get-ChildItem -LiteralPath $Out -Recurse -Filter 'sig_*.png' -ErrorAction SilentlyContinue) {
+    if ($f.BaseName -match '^sig_(\d+)[a-z]?$') { $n = [int]$Matches[1]; $frames[$n] = 1 + [int]$frames[$n] }
+  }
+  $count = @{}; foreach ($s in $shots) { $count[$s[0]] = 1 + [int]$count[$s[0]] }
+  $twice = @($count.Keys | Where-Object { $count[$_] -gt 1 } | Sort-Object)
+  # a code shot n times needs n frames; the occurrences after the frames ran out are the ones without a frame
+  $seen = @{}; $missing = @()
+  foreach ($s in $shots) { $seen[$s[0]] = 1 + [int]$seen[$s[0]]; if ($seen[$s[0]] -gt [int]$frames[$s[0]]) { $missing += "$($s[0]) ($($s[1]))" } }
+  if ($twice -or $missing) {
+    $parts = @()
+    if ($missing) { $parts += "$($missing.Count) of $($shots.Count) shots without a frame: " + ($missing -join '; ') }
+    if ($twice) { $parts += 'codes used twice (a later shot overwrites or is saved as the earlier one): ' + (($twice | ForEach-Object { "$_ x$($count[$_])" }) -join ', ') }
+    return @{ Verdict = 'FAIL'; Line = 'POSTCHECK FAIL missing_shots: ' + ($parts -join ' | ') }
+  }
+  @{ Verdict = 'PASS'; Line = "POSTCHECK PASS missing_shots: $($shots.Count) shots, every one with its own code and frame" }
+}
+
+# result lines (also appended to <Out>/nwclientLog1.txt with a [runner hh:mm:ss] prefix); returns @{ Fail; Lines }
+function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes, [bool]$Touched) {
+  $r = Test-ShotLines $Out $Pattern
+  $lines = @($r.Line); $fail = $r.Verdict -eq 'FAIL'
+  if ($Touched) { $fail = $true; $lines += 'FAIL input_touched_user: the test client was the foreground window while input was injected' }
+  if (-not $Done) { $fail = $true; $lines += "FAIL runner_done: bot did not signal the end (codes read: $NCodes)" }
+  $log = Join-Path $Out 'nwclientLog1.txt'
+  if (Test-Path -LiteralPath $log) { Add-Content -LiteralPath $log ($lines | ForEach-Object { "[runner $(Get-Date -Format 'HH:mm:ss')] $_" }) }
+  @{ Fail = $fail; Lines = $lines }
+}

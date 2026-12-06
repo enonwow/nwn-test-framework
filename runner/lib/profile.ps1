@@ -1,0 +1,88 @@
+# Config, monitor, game exe, profile and lock helpers for runner/run.ps1 (dot-sourced).
+$NwntfKeys = @('nwn_root', 'nwn_home', 'script_compiler', 'test_monitor', 'qualified_exe_sha256', 'profiles_dir', 'runs_dir')
+
+# nwntf.json from the repo root; relative profiles_dir / runs_dir are taken from the file's folder
+function Read-NwntfConfig([string]$Path) {
+  $hint = 'check the setup with: python tools/doctor.py'
+  if (-not (Test-Path -LiteralPath $Path)) { throw "config not found: $Path (copy nwntf.example.json to nwntf.json and fill it in; $hint)" }
+  try { $c = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json } catch { throw "config is not valid JSON: $Path ($hint)" }
+  if ($null -eq $c) { throw "config is empty: $Path ($hint)" }
+  foreach ($k in $NwntfKeys) {
+    if ($null -eq $c.PSObject.Properties[$k]) { throw "config key missing: $k in $Path ($hint)" }
+    if ($k -ne 'qualified_exe_sha256' -and -not "$($c.$k)") { throw "config key empty: $k in $Path ($hint)" }
+  }
+  $root = Split-Path -Parent ((Resolve-Path -LiteralPath $Path).Path)
+  foreach ($k in 'profiles_dir', 'runs_dir') { if (-not [IO.Path]::IsPathRooted($c.$k)) { $c.$k = Join-Path $root $c.$k } }
+  $c
+}
+
+# test_monitor: "primary" or a display device name such as \\.\DISPLAY2
+function Get-TestMonitor([string]$Name) {
+  $all = [System.Windows.Forms.Screen]::AllScreens
+  if (-not $Name -or $Name -eq 'primary') { $m = @($all | Where-Object { $_.Primary }) } else { $m = @($all | Where-Object { $_.DeviceName -eq $Name }) }
+  if (-not $m) { throw "test_monitor '$Name' not found; displays: $(@($all | ForEach-Object { $_.DeviceName }) -join ', ') (check the setup with: python tools/doctor.py)" }
+  $m[0]
+}
+
+function Get-GameExe($Cfg) {
+  $exe = Join-Path $Cfg.nwn_root 'bin\win32\nwmain.exe'
+  if (-not (Test-Path -LiteralPath $exe)) { throw "game exe not found: $exe (config key nwn_root; check the setup with: python tools/doctor.py)" }
+  $exe
+}
+
+function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+
+function Test-QualifiedExe([string]$Sha, $Cfg) { @($Cfg.qualified_exe_sha256 | ForEach-Object { "$_".ToLowerInvariant() }) -contains $Sha }
+
+# one run per profile: a lock file opened exclusively and deleted on close (also when the process dies); a leftover file
+# that nobody holds open is removed and taken
+function Lock-Profile([string]$P) {
+  New-Item -ItemType Directory -Force $P | Out-Null
+  $f = Join-Path $P '.nwntf.lock'
+  $open = { New-Object IO.FileStream($f, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose) }
+  try { $s = & $open } catch {
+    try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop } catch { throw "profile in use by another run: $P (lock $f)" }
+    try { $s = & $open } catch { throw "profile in use by another run: $P (lock $f)" }
+  }
+  $b = [Text.Encoding]::ASCII.GetBytes("pid $PID`r`n"); $s.Write($b, 0, $b.Length); $s.Flush()
+  $s
+}
+
+function Unlock-Profile($Lock) { if ($Lock) { $Lock.Dispose() } }
+
+# profile from runner/profile-template on first use; window size, position, UI scale and language patched per run.
+# Returns the UI scale found before the patch (the game rewrites settings.tml; the run restores it).
+function Initialize-Profile([string]$P, [string]$Template, [int]$Width, [int]$Height, [int]$X, [int]$Y, [string]$Scale, [string]$Language) {
+  if (-not (Test-Path "$P\settings.tml")) {
+    New-Item -ItemType Directory -Force "$P\hak", "$P\modules", "$P\localvault" | Out-Null
+    Copy-Item "$Template\settings.tml" $P
+  }
+  New-Item -ItemType Directory -Force "$P\hak", "$P\modules", "$P\tlk" | Out-Null
+  $st = Get-Content "$P\settings.tml" -Raw
+  $st = $st -replace '(\[graphics\.window\.windowed\][\s\S]*?height = )\d+', "`${1}$Height" -replace '(\[graphics\.window\.windowed\][\s\S]*?width = )\d+', "`${1}$Width"
+  $st = $st -replace '(position\][\s\S]*?x = )-?\d+', "`${1}$X" -replace '(position\][\s\S]*?y = )-?\d+', "`${1}$Y"
+  if (([regex]::Matches($st, '(?m)^\tscale = ')).Count -ne 1) { throw "ui scale line not found once in $P\settings.tml" }
+  $one = ([regex]::Match($st, '(?m)^\tscale = ([0-9.]+)')).Groups[1].Value
+  $st = $st -replace '(?m)^(\tscale = )[0-9.]+', "`${1}$Scale"
+  if ($Language) { $st = [regex]::Replace($st, '(\[game\.language\][^\[]*?override = )"[a-z]*"', "`${1}`"$Language`"") }
+  Set-Content "$P\settings.tml" $st -NoNewline
+  $one
+}
+
+function Restore-UiScale([string]$P, [string]$One) {
+  ((Get-Content "$P\settings.tml" -Raw) -replace '(?m)^(\tscale = )[0-9.]+', "`${1}$One") | Set-Content "$P\settings.tml" -NoNewline
+}
+
+# module and -Hak copied; -LinkHak / -Tlk hard-linked from nwn_home (read only, no large copies)
+function Add-ProfileContent([string]$P, [string]$Module, [string]$Mod, [string[]]$Hak, [string[]]$LinkHak, [string[]]$Tlk, [string]$NwnHome) {
+  Copy-Item $Mod "$P\modules\$Module.mod" -Force
+  foreach ($h in $Hak) { Copy-Item $h "$P\hak\" -Force }
+  foreach ($h in $LinkHak) { if (-not (Test-Path "$P\hak\$h.hak")) { New-Item -ItemType HardLink -Path "$P\hak\$h.hak" -Target (Join-Path $NwnHome "hak\$h.hak") | Out-Null } }
+  foreach ($t in $Tlk) { if (-not (Test-Path "$P\tlk\$t.tlk")) { New-Item -ItemType HardLink -Path "$P\tlk\$t.tlk" -Target (Join-Path $NwnHome "tlk\$t.tlk") | Out-Null } }
+  Remove-Item "$P\logs\*" -Force -ErrorAction SilentlyContinue
+}
+
+# -Hak copies go after the run (made again by every run). Not hard links: a later copy onto a link would write into the source.
+function Remove-HakCopies([string]$P, [string[]]$Hak) {
+  foreach ($h in $Hak) { $c = Join-Path "$P\hak" (Split-Path $h -Leaf); if ((Resolve-Path $h -ErrorAction SilentlyContinue).Path -ne $c) { Remove-Item -LiteralPath $c -Force -ErrorAction SilentlyContinue } }
+}

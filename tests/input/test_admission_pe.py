@@ -1,0 +1,196 @@
+"""Policy and journal admission, PE export parsing and dispatch of input/ with fake remotes only."""
+import hashlib
+import json
+import os
+import shutil
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ._support import snap
+import own_virtual_sdl  # noqa: E402
+import sdl_admission  # noqa: E402
+import sdl_pe  # noqa: E402
+
+MONITOR = '\\\\.\\DISPLAY2'
+
+
+class PolicyAdmission(unittest.TestCase):
+    # FAILS WHEN: admit_policy admits a wrong key set, a disabled policy, another profile, an unknown
+    # executable, another monitor, or a primary monitor without allow_primary (or refuses it with it)
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.profile = self.dir / 'profile'
+        self.profile.mkdir()
+        self.exe = self.dir / 'nwmain.exe'
+        self.exe.write_bytes(b'MZ fake client')
+        self.policy = {'version': 1, 'user_dir': str(self.profile), 'enabled': True, 'monitor': MONITOR,
+                       'executable_sha256': hashlib.sha256(b'MZ fake client').hexdigest()}
+
+    def admit(self, policy=None, primary=False, size=(800, 600)):
+        file = self.dir / 'policy.json'
+        file.write_text(json.dumps(self.policy if policy is None else policy), encoding='utf-8')
+        p = {'record': {'userDir': str(self.profile)}, 'expected_client_size': [800, 600]}
+        with mock.patch.dict(os.environ, {sdl_admission.POLICY_ENV: str(file)}):
+            return sdl_admission.admit_policy(p, snap(MONITOR, primary, size, str(self.exe)))
+
+    def code(self, **kw):
+        with self.assertRaises(ValueError) as cm:
+            self.admit(**kw)
+        return str(cm.exception)
+
+    def test_accepts_secondary(self):
+        self.assertEqual(b'MZ fake client', self.admit())
+
+    def test_policy_env_missing(self):
+        with mock.patch.dict(os.environ, {sdl_admission.POLICY_ENV: ''}):
+            with self.assertRaises(ValueError) as cm:
+                sdl_admission.admit_policy({}, snap())
+        self.assertEqual('virtual_sdl_not_operator_enabled', str(cm.exception))
+
+    def test_wrong_key_set(self):
+        self.assertEqual('virtual_sdl_policy_shape', self.code(policy=dict(self.policy, extra=1)))
+        self.assertEqual('virtual_sdl_policy_shape', self.code(policy={k: v for k, v in self.policy.items() if k != 'monitor'}))
+        self.assertEqual('virtual_sdl_policy_shape', self.code(policy=dict(self.policy, enabled=1)))
+        self.assertEqual('virtual_sdl_policy_shape', self.code(policy=dict(self.policy, allow_primary='yes')))
+
+    def test_sha_mismatch(self):
+        self.assertEqual('virtual_sdl_unqualified_executable', self.code(policy=dict(self.policy, executable_sha256='0' * 64)))
+
+    def test_profile_monitor_size(self):
+        other = self.dir / 'other'
+        other.mkdir()
+        self.assertEqual('virtual_sdl_profile_not_admitted', self.code(policy=dict(self.policy, user_dir=str(other))))
+        self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(policy=dict(self.policy, monitor='\\\\.\\DISPLAY9')))
+        self.assertEqual('virtual_sdl_size_changed', self.code(size=(801, 600)))
+
+    def test_primary_needs_allow_primary(self):
+        self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(primary=True))
+        self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(policy=dict(self.policy, allow_primary=False), primary=True))
+        self.assertEqual(b'MZ fake client', self.admit(policy=dict(self.policy, allow_primary=True), primary=True))
+
+
+class JournalAdmission(unittest.TestCase):
+    # FAILS WHEN: the journal admits a duplicate request id or any request after a pending (unknown) outcome
+    ME = {'pid': 4242, 'created_at_ns': '1'}
+
+    def test_duplicate_request(self):
+        prev = {'identity': self.ME, 'state': 'completed', 'recent_requests': ['r1', 'r2']}
+        with self.assertRaises(ValueError) as cm:
+            sdl_admission.admit_journal(prev, self.ME, 'r2')
+        self.assertEqual('virtual_sdl_duplicate_request_no_retry', str(cm.exception))
+        self.assertEqual(['r1', 'r2'], sdl_admission.admit_journal(prev, self.ME, 'r3'))
+
+    def test_pending_same_process(self):
+        with self.assertRaises(ValueError) as cm:
+            sdl_admission.admit_journal({'identity': self.ME, 'state': 'pending'}, self.ME, 'r9')
+        self.assertEqual('virtual_sdl_previous_outcome_unknown_restart_owned_client', str(cm.exception))
+
+    def test_pending_other_process(self):
+        prev = {'identity': {'pid': 7, 'created_at_ns': '2'}, 'state': 'pending'}
+        with mock.patch('psutil.pid_exists', return_value=True), self.assertRaises(ValueError) as cm:
+            sdl_admission.admit_journal(prev, self.ME, 'r1')
+        self.assertEqual('virtual_sdl_previous_process_must_be_closed', str(cm.exception))
+        with mock.patch('psutil.pid_exists', return_value=False):
+            self.assertEqual([], sdl_admission.admit_journal(prev, self.ME, 'r1'))
+
+    def test_request_id(self):
+        for bad in ('', 'a' * 81, 'a b', 'r/1', 5):
+            with self.assertRaises(ValueError):
+                sdl_admission.check_request_id(bad)
+        sdl_admission.check_request_id('st1234-5_a')
+
+
+def synthetic_pe(names=('SDL_PushEvent', 'SDL_GetWindowID', sdl_pe.WINDOW_EXPORT, 'other'), machine=0x8664, forward=False):
+    """A minimal PE32+ image: one section (RVA 0x1000, file 0x400) holding the export directory."""
+    data = bytearray(0x800)
+    data[:2] = b'MZ'
+    struct.pack_into('<I', data, 60, 0x40)
+    struct.pack_into('<4sHH12xH', data, 0x40, b'PE\0\0', machine, 1, 240)
+    opt = 0x40 + 24
+    struct.pack_into('<H', data, opt, 0x20b)
+    struct.pack_into('<II', data, opt + 112, 0x1000, 0x100)  # export directory rva, size
+    struct.pack_into('<8sIIII', data, opt + 240, b'.data', 0x400, 0x1000, 0x400, 0x400)
+    n = len(names)
+    names_rva, ords_rva, funcs_rva, str_rva = 0x1040, 0x1060, 0x1070, 0x1090
+    struct.pack_into('<IIHHIIIIIII', data, 0x400, 0, 0, 0, 0, 0, 1, n, n, funcs_rva, names_rva, ords_rva)
+    for i, name in enumerate(names):
+        struct.pack_into('<I', data, names_rva - 0xC00 + 4 * i, str_rva)
+        struct.pack_into('<H', data, ords_rva - 0xC00 + 2 * i, i)
+        struct.pack_into('<I', data, funcs_rva - 0xC00 + 4 * i, 0x1010 if forward else 0x1200 + 16 * i)
+        data[str_rva - 0xC00:str_rva - 0xC00 + len(name) + 1] = name.encode() + b'\0'
+        str_rva += len(name) + 1
+    return bytes(data)
+
+
+class PeExports(unittest.TestCase):
+    # FAILS WHEN: the export parser accepts a non-PE, a 32-bit image, a truncated file, a forwarded
+    # export or a table without all three SDL exports, or maps a valid export to the wrong offset
+    def code(self, data):
+        with self.assertRaises(ValueError) as cm:
+            sdl_pe.pe_exports(data)
+        return str(cm.exception)
+
+    def test_valid(self):
+        found = sdl_pe.pe_exports(synthetic_pe())
+        self.assertEqual(sdl_pe.EXPORTS, set(found))
+        self.assertEqual((0x1200, 0x600), found['SDL_PushEvent'])
+
+    def test_rejects(self):
+        self.assertEqual('virtual_sdl_pe_signature', self.code(b'XX' + synthetic_pe()[2:]))
+        self.assertEqual('virtual_sdl_requires_x64', self.code(synthetic_pe(machine=0x14c)))
+        self.assertEqual('virtual_sdl_pe_bounds', self.code(synthetic_pe()[:0x100]))
+        self.assertEqual('virtual_sdl_forwarded_export', self.code(synthetic_pe(forward=True)))
+        self.assertEqual('virtual_sdl_required_exports_missing', self.code(synthetic_pe(names=('SDL_PushEvent', 'x'))))
+
+
+class Dispatch(unittest.TestCase):
+    # FAILS WHEN: a click queues other than move/press/release, an identity change does not stop the
+    # batch, or a failure does not report submitted / outcome correctly
+    class Remote:
+        def __init__(self, _snap, _data, push=1):
+            self.window_pointer, self.pending, self.events, self.push = 1, [], [], push
+
+        def call(self, name, arg, buffer=None):
+            if name == 'SDL_GetWindowID':
+                return 5
+            self.events.append(buffer)
+            return self.push
+
+        def close(self):
+            pass
+
+    def run_dispatch(self, p, revalidate, push=1):
+        s = snap(size=(800, 600))
+        remotes = []
+
+        def factory(a, b):
+            remotes.append(self.Remote(a, b, push))
+            return remotes[-1]
+        with mock.patch.object(own_virtual_sdl, 'admit_policy', return_value=b''):
+            out = own_virtual_sdl.dispatch_virtual(p, s, lambda: revalidate(s), factory, lambda _t: None)
+        return out, remotes[0]
+
+    def test_click(self):
+        out, remote = self.run_dispatch({'action': 'click', 'x': 5, 'y': 6}, lambda s: s)
+        self.assertEqual((3, 5), (out['eventsQueued'], out['windowID']))
+        self.assertEqual([0x400, 0x401, 0x402], [struct.unpack_from('<I', e)[0] for e in remote.events])
+
+    def test_identity_changed(self):
+        with self.assertRaises(ValueError) as cm:
+            self.run_dispatch({'action': 'key', 'x': 5, 'y': 6, 'key': 'Return'}, lambda s: None)
+        self.assertEqual(('virtual_sdl_identity_or_geometry_changed', False), (str(cm.exception), cm.exception.submitted))
+        self.assertEqual('not_started', cm.exception.receipt['outcome'])
+
+    def test_event_refused(self):
+        with self.assertRaises(ValueError) as cm:
+            self.run_dispatch({'action': 'move', 'x': 5, 'y': 6}, lambda s: s, push=0)
+        self.assertEqual(('virtual_sdl_event_filtered_or_failed', True, 'unknown'),
+                         (str(cm.exception), cm.exception.submitted, cm.exception.receipt['outcome']))
+
+
+if __name__ == '__main__':
+    unittest.main()

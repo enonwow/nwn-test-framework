@@ -1,0 +1,156 @@
+# Offline tests of runner/ (no game). usage: powershell -ExecutionPolicy Bypass -File tests/runner/run_tests.ps1
+# Prints PASS|FAIL <name> per test; exit 1 on any FAIL.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+foreach ($lib in 'win32', 'profile', 'signal', 'clicks', 'postcheck') { . (Join-Path $root "runner\lib\$lib.ps1") }
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('nwntf-runner-tests-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $tmp | Out-Null
+$script:fails = 0
+
+# a test body returns $true or a failure message
+function T([string]$Name, [scriptblock]$Body) {
+  try { $r = @(& $Body)[-1] } catch { $r = "threw: $_" }
+  if ($r -eq $true) { "PASS $Name" } else { "FAIL $Name : $r"; $script:fails++ }
+}
+function Get-ThrowText([scriptblock]$Body) { try { & $Body | Out-Null; '' } catch { "$_" } }
+function New-Config([hashtable]$Values) {
+  $c = [ordered]@{ nwn_root = 'C:/G'; nwn_home = 'C:/H'; script_compiler = 'C:/c.exe'; test_monitor = 'primary'; qualified_exe_sha256 = @(); profiles_dir = 'profiles'; runs_dir = 'runs' }
+  foreach ($k in $Values.Keys) { if ($null -eq $Values[$k]) { $c.Remove($k) } else { $c[$k] = $Values[$k] } }
+  $f = Join-Path $tmp ("cfg-" + [guid]::NewGuid().ToString('N') + '.json'); $c | ConvertTo-Json | Set-Content $f; $f
+}
+function New-Frame([int]$W, [int]$H, [scriptblock]$Paint) {
+  $b = New-Object Drawing.Bitmap $W, $H; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromArgb(40, 40, 40)); & $Paint $g; $g.Dispose(); $b
+}
+function Add-Square($g, [int]$X, [int]$Y, [int]$Code) {
+  $col = if ($Code -gt 100) { [Drawing.Color]::FromArgb(255, ($Code - 100) * 10, 128) } else { [Drawing.Color]::FromArgb(255, $Code * 10, 255) }
+  $g.FillRectangle((New-Object Drawing.SolidBrush $col), $X, $Y, 50, 50)
+}
+
+# FAILS WHEN: a missing nwntf.json does not give an error that names the file and points to tools/doctor.py
+T 'config_missing_file' { $e = Get-ThrowText { Read-NwntfConfig (Join-Path $tmp 'none.json') }; ($e -match 'config not found' -and $e -match 'tools/doctor.py') -or "got: $e" }
+# FAILS WHEN: any required key can be left out without an error that names that key
+T 'config_missing_key' {
+  foreach ($k in $NwntfKeys) { $e = Get-ThrowText { Read-NwntfConfig (New-Config @{ $k = $null }) }; if ($e -notmatch "config key missing: $k " -or $e -notmatch 'tools/doctor.py') { return "key $k gave: $e" } }
+  $true
+}
+# FAILS WHEN: an empty path value is accepted
+T 'config_empty_key' { $e = Get-ThrowText { Read-NwntfConfig (New-Config @{ nwn_root = '' }) }; ($e -match 'config key empty: nwn_root') -or "got: $e" }
+# FAILS WHEN: a file that is not JSON is accepted or gives an unclear error
+T 'config_invalid_json' { $f = Join-Path $tmp 'bad.json'; Set-Content $f '{ nope'; $e = Get-ThrowText { Read-NwntfConfig $f }; ($e -match 'not valid JSON' -and $e -match 'tools/doctor.py') -or "got: $e" }
+# FAILS WHEN: relative profiles_dir / runs_dir are not resolved against the config file's folder
+T 'config_relative_dirs' { $c = Read-NwntfConfig (New-Config @{}); ($c.profiles_dir -eq (Join-Path $tmp 'profiles') -and $c.runs_dir -eq (Join-Path $tmp 'runs')) -or "got $($c.profiles_dir) $($c.runs_dir)" }
+# FAILS WHEN: an unknown monitor name is accepted
+T 'config_unknown_monitor' { $e = Get-ThrowText { Get-TestMonitor '\\.\NO_SUCH_DISPLAY' }; ($e -match 'not found' -and $e -match 'tools/doctor.py') -or "got: $e" }
+# FAILS WHEN: the qualified exe list is compared case-sensitively or an unlisted sha passes
+T 'qualified_exe' { $c = [pscustomobject]@{ qualified_exe_sha256 = @('ABCDEF') }; ((Test-QualifiedExe 'abcdef' $c) -and -not (Test-QualifiedExe '012345' $c)) -or 'wrong answer' }
+
+# FAILS WHEN: a corner square of code 1..21, 101..121, 22, 23 or 24 is not decoded to that code in every scan mode
+T 'pixel_codes_corner' {
+  foreach ($n in @(1..24) + @(101..121)) {
+    $b = New-Frame 400 300 { param($g) Add-Square $g 0 0 $n }
+    foreach ($md in 0, 1, 2) { $got = [HW]::Scan($b, 0, 0, 400, 300, $md); if ($got -ne $n) { return "code $n mode $md got $got" } }
+    $b.Dispose()
+  }
+  $true
+}
+# FAILS WHEN: the corner check is shifted by the window border offset (dx, dy) of PrintWindow frames
+T 'pixel_code_border_offset' { $b = New-Frame 420 340 { param($g) Add-Square $g 8 31 7 }; ([HW]::Scan($b, 8, 31, 400, 300, 0) -eq 7) -or 'offset not applied' }
+# FAILS WHEN: the whole-frame fallback runs in corner mode, misses a centred square, or takes code 24 as the first code
+T 'pixel_code_fallback' {
+  $b = New-Frame 800 600 { param($g) Add-Square $g 300 200 7 }
+  if ([HW]::Scan($b, 0, 0, 800, 600, 0) -ne 0) { return 'mode 0 used the fallback' }
+  if ([HW]::Scan($b, 0, 0, 800, 600, 1) -ne 7) { return 'mode 1 missed the centred square' }
+  $b = New-Frame 800 600 { param($g) Add-Square $g 300 200 24 }
+  if ([HW]::Scan($b, 0, 0, 800, 600, 1) -ne 0) { return 'done code accepted as first code' }
+  ([HW]::Scan($b, 0, 0, 800, 600, 2) -eq 24) -or 'mode 2 missed done'
+}
+# FAILS WHEN: loading-screen white, the background or single bright pixels are read as a code
+T 'pixel_no_code' {
+  $b = New-Frame 800 600 { param($g) $g.FillRectangle([Drawing.Brushes]::White, 0, 0, 60, 60) }
+  if ([HW]::Scan($b, 0, 0, 800, 600, 2) -ne 0) { return 'white corner read as a code' }
+  $b = New-Frame 800 600 { param($g) }
+  $b.SetPixel(400, 300, [Drawing.Color]::FromArgb(255, 240, 255)); $b.SetPixel(406, 306, [Drawing.Color]::FromArgb(255, 240, 255))
+  ([HW]::Scan($b, 0, 0, 800, 600, 2) -eq 0) -or 'bright pixel pair read as a code'
+}
+
+# FAILS WHEN: a file name in the run folder changes (the bot log, shot checks and tools rely on them)
+T 'frame_names' {
+  $want = @{ 'sig_5.png' = @('sig', 5); 'sig_101.png' = @('sig', 101); 'burst_3.png' = @('burst', 3); 'periodic_40.png' = @('periodic', 40)
+    'click_7_ok.png' = @('click', 7, 'ok'); 'click_7_ok_before.png' = @('click_before', 7, 'ok')
+    'sig_2_1_x_before.png' = @('step_before', 'sig_2', 1, 'x'); 'sig_2_1_x_after.png' = @('step_after', 'sig_2', 1, 'x') }
+  foreach ($k in $want.Keys) { $a = $want[$k]; $got = Get-FrameName $a[0] $a[1] $a[2] $a[3]; if ($got -ne $k) { return "$($a -join ' ') gave $got, want $k" } }
+  $true
+}
+# FAILS WHEN: text is not split into chunks of at most 16 characters, or characters are lost or reordered
+T 'text_chunks' {
+  $cases = @{ 'abc' = 1; ('x' * 16) = 1; ('y' * 17) = 2; ('0123456789' * 4) = 3 }
+  foreach ($s in $cases.Keys) {
+    $ch = @(Split-InputText $s 16)
+    if ($ch.Count -ne $cases[$s] -or ($ch -join '') -ne $s -or @($ch | Where-Object { $_.Length -gt 16 }).Count) { return "'$s' gave $($ch.Count) chunks" }
+  }
+  (@(Split-InputText '' 16).Count -eq 0) -or 'empty text gave chunks'
+}
+# FAILS WHEN: a second run can take a locked profile, a released lock cannot be taken again, or a leftover lock file blocks
+T 'profile_lock' {
+  $p = Join-Path $tmp 'lockprof'
+  $l1 = Lock-Profile $p
+  $e = Get-ThrowText { Lock-Profile $p }
+  if ($e -notmatch 'profile in use') { Unlock-Profile $l1; return "second lock gave: $e" }
+  Unlock-Profile $l1
+  if (Test-Path (Join-Path $p '.nwntf.lock')) { return 'lock file left after release' }
+  $l2 = Lock-Profile $p; Unlock-Profile $l2
+  Set-Content (Join-Path $p '.nwntf.lock') 'stale'
+  $l3 = Lock-Profile $p; Unlock-Profile $l3; $true
+}
+# FAILS WHEN: the template does not give exactly one patchable window size, position, UI scale and language entry
+T 'profile_template_patch' {
+  $p = Join-Path $tmp 'prof'; New-Item -ItemType Directory $p | Out-Null
+  $one = Initialize-Profile $p (Join-Path $root 'runner\profile-template') 1024 768 -500 40 '1.3' 'de'
+  $st = Get-Content "$p\settings.tml" -Raw
+  foreach ($w in 'height = 768', 'width = 1024', 'x = -500', 'y = 40', "`tscale = 1.3", 'override = "de"') { if (-not $st.Contains($w)) { return "missing '$w'" } }
+  Restore-UiScale $p $one
+  ((Get-Content "$p\settings.tml" -Raw).Contains("`tscale = $one`n") -and (Test-Path "$p\hak") -and (Test-Path "$p\tlk")) -or 'scale not restored or folders missing'
+}
+# FAILS WHEN: the template carries account data (keys, secrets, player names, server history)
+T 'profile_template_clean' {
+  $files = @(Get-ChildItem (Join-Path $root 'runner\profile-template') -Recurse -File)
+  $bad = @($files | Where-Object { $_.Name -ne 'settings.tml' -or (Get-Content $_.FullName -Raw) -match '(?i)cdkey|secret|password|player|server|login' })
+  ($bad.Count -eq 0) -or "unexpected: $($bad.Name -join ', ')"
+}
+# FAILS WHEN: a shot line without its frame or a code used twice passes, or a quoted shot line counts as a shot
+T 'shot_lines' {
+  $d = Join-Path $tmp 'shots'; New-Item -ItemType Directory $d | Out-Null
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG shot a code 1`n[t] XLOG SDPEAK x 1 us 1 after: shot a code 1`n[t] XLOG shot b code 2"
+  Set-Content (Join-Path $d 'sig_1.png') ''
+  $r = Test-ShotLines $d ''
+  if ($r.Verdict -ne 'FAIL' -or $r.Line -notmatch '2 \(' -or $r.Line -match 'twice') { return "1: $($r.Line)" }
+  Set-Content (Join-Path $d 'sig_2.png') ''
+  if ((Test-ShotLines $d '').Verdict -ne 'PASS') { return '2: not PASS' }
+  Add-Content (Join-Path $d 'nwclientLog1.txt') '[t] XLOG shot c code 2'
+  $r = Test-ShotLines $d ''
+  if ($r.Verdict -ne 'FAIL' -or $r.Line -notmatch 'twice') { return "3: $($r.Line)" }
+  ((Test-ShotLines $d '^NOPE (?P<code>\d+)').Verdict -eq 'SKIP') -or '4: not SKIP'
+}
+# FAILS WHEN: a run without the end code or with input_touched_user exits as a pass
+T 'run_result_fail_lines' {
+  $d = Join-Path $tmp 'empty'; New-Item -ItemType Directory $d | Out-Null
+  $r = Get-RunResult $d '' $false 3 $true
+  ($r.Fail -and ($r.Lines -match '^FAIL runner_done: .*codes read: 3') -and ($r.Lines -match '^FAIL input_touched_user')) -or "got: $($r.Lines -join ' / ')"
+}
+# FAILS WHEN: run.ps1 accepts an input mode other than sdl or dry (the removed window-message mode)
+T 'clicks_mode_post_rejected' {
+  $ErrorActionPreference = 'Continue'
+  $o = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'runner\run.ps1') -Profile x -Module y -Mod z -Clicks post 2>&1 | Out-String
+  ($LASTEXITCODE -ne 0 -and $o -match 'does not belong to the set') -or "exit $LASTEXITCODE : $o"
+}
+# FAILS WHEN: runner code calls a window-message, focus, cursor or synthetic-input API (one marked foreground hand-back allowed)
+T 'no_user_input_apis' {
+  $api = 'PostMessage|SendMessage|SetForegroundWindow|AttachThreadInput|SetCursorPos|SendInput|keybd_event|mouse_event|BringWindowToTop'   # scan-ok: the banned names this test looks for
+  $hits = @(Get-ChildItem (Join-Path $root 'runner') -Recurse -Filter *.ps1 | Select-String -Pattern $api | Where-Object { $_.Line -notmatch 'scan-ok: one hand-back after client start' })
+  ($hits.Count -eq 0) -or (($hits | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
+}
+
+Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+if ($script:fails) { "FAIL: $script:fails test(s)"; exit 1 }
+'PASS: all runner tests'
+exit 0

@@ -1,0 +1,21 @@
+[game]
+	[game.auto-pause]
+		[game.auto-pause.on-focus-loss]
+			enabled = false
+	[game.language]
+		codepage = ""
+		override = ""
+[graphics]
+	[graphics.window]
+		mode = "windowed"
+		[graphics.window.windowed]
+			borderless = false
+			height = 960
+			width = 1280
+			[graphics.window.windowed.position]
+				mode = "remember"
+				x = 20
+				y = 20
+[ui]
+	scale = 1.0000000000000000
+	unconstrain-scale = true

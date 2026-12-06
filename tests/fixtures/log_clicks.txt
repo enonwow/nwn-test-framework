@@ -1,0 +1,4 @@
+[00:00:01] SMOKE click 1 ok_button at 40,30
+[00:00:02] SMOKE click 2 name_field at 60,50 hello
+[00:00:03] SMOKE click 3 slider at 20,70 #drag to 80,70
+[00:00:03] SMOKE click 3 slider at 20,70 #drag to 80,70

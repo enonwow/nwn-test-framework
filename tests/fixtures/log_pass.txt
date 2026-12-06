@@ -1,0 +1,7 @@
+[00:00:01] Loading module synth
+[00:00:02] SMOKE PASS entering_is_pc
+[00:00:02] SMOKE PASS module_name_set | synth
+[00:00:03] SMOKE note the bot quotes Script error: x ERROR: y in its own line
+[00:00:03] SMOKE shot opened code 1
+[00:00:04] SMOKE shot closed code 2
+[00:00:05] SMOKE SUMMARY 2 checks, 0 FAIL

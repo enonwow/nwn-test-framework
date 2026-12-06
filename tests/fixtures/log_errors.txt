@@ -1,0 +1,6 @@
+[00:00:01] Loading module synth
+[00:00:02] Script error: st_boot OID: 00000000, Tag: , ERROR: TOO MANY INSTRUCTIONS
+[00:00:03] Script my_bot, OID: 80000000, Tag: , ERROR: DIVIDE BY ZERO (division by zero)
+[00:00:04] Script my_hb, OID: 80000001, Tag: , ERROR: stack underflow
+[00:00:05] Unable to load resource my_model.mdl
+[00:00:06] SMOKE PASS entering_is_pc
