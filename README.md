@@ -20,6 +20,8 @@ First command: `python tools/doctor.py`.
 
 The plugin gives the agent the skills. The tools run from a clone of this repository: clone it and fill in `nwntf.json` there.
 
+Agents that are not Claude Code (or prefer tools to commands) use the [MCP server](docs/MCP.md).
+
 ## Requirements
 
 - Windows 10 or 11, Windows PowerShell 5.1, Python 3

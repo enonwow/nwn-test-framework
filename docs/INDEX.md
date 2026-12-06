@@ -4,6 +4,7 @@
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): components, contracts, dependency rules, flow of one run
 - [CONFIGURATION.md](CONFIGURATION.md): `nwntf.json` in short
+- [MCP.md](MCP.md): the MCP server, its tools and how to register it
 - [examples/smoke-minimal](../examples/smoke-minimal/README.md): the smallest complete test
 - [examples/nui-window](../examples/nui-window/README.md): a NUI window driven by requested input
 

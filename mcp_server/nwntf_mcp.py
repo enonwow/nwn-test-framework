@@ -1,0 +1,144 @@
+"""MCP server (stdio): the framework's command line tools as MCP tools. No logic of its own.
+
+Register it from a clone of the repository (the folder with nwntf.json), for example:
+  claude mcp add nwntf -- python <clone>/mcp_server/nwntf_mcp.py
+Needs the "mcp" Python package (1.x or 2.x). Tools: doctor, build_test_module, run_start, run_status,
+run_frames, run_frame, capabilities. A run is started in the background and polled with run_status,
+because a game run takes minutes. Run names are folder names under runs_dir of the configuration.
+"""
+import io
+import re
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import config  # noqa: E402
+
+try:
+    from mcp.server.mcpserver import Image, MCPServer
+except ImportError:   # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as MCPServer, Image
+
+NAME = re.compile(r'[\w.-]+')
+EXIT_LINE = 'RUNNER EXIT '
+server = MCPServer('nwn-test-framework')
+
+
+def _name(value, what='name'):
+    if not NAME.fullmatch(value or '') or set(value) == {'.'}:
+        raise ValueError(f'{what} must be a plain folder or file name (letters, digits, _ . -): {value!r}')
+    return value
+
+
+def _runs():
+    return Path(config.load()['runs_dir'])
+
+
+def _cli(*args):
+    """One framework tool; returns its output and exit code as text."""
+    cmd = [sys.executable, '-B', *map(str, args)]
+    p = subprocess.run(cmd, capture_output=True, text=True, errors='replace', cwd=ROOT, stdin=subprocess.DEVNULL)
+    return f'{(p.stdout + p.stderr).strip()}\nexit {p.returncode}'
+
+
+def _frames(name):
+    return sorted(f.name for f in (_runs() / _name(name)).glob('*.png'))
+
+
+@server.tool()
+def doctor() -> str:
+    """Check the setup (configuration, game, script compiler, monitor). Run this first; fix every FAIL line."""
+    return _cli(ROOT / 'tools' / 'doctor.py')
+
+
+@server.tool()
+def build_test_module(module: str, bots: list[str], entry: str, name: str) -> str:
+    """Build a test copy of a module with bot scripts hooked on client enter. module: path of the source .mod
+    (never modified). bots: paths of the bot .nss files. entry: resref of the bot script that starts the test.
+    name: file name of the copy; it is written to <runs_dir>/mods/<name>.mod (the path is in the MAKE PASS line)."""
+    cmd = [ROOT / 'tools' / 'make_test_mod.py', '--module', module, '--entry', entry,
+           '--out', _runs() / 'mods' / f'{_name(name)}.mod']
+    for bot in bots:
+        cmd += ['--bot', bot]
+    return _cli(*cmd)
+
+
+@server.tool()
+def run_start(name: str, mod: str, clicks: str = '', scale: str = '1.0', timeout: int = 300,
+              profile: str = 'mcp', extra_args: list[str] = []) -> str:
+    """Start one game run in the background and return at once; poll run_status(name) until it is finished.
+    name: run name (its folder under runs_dir is emptied first). mod: the test .mod from build_test_module.
+    clicks: '' (bot steps by script only), 'dry' or 'sdl' (real input into the client's own event queue).
+    extra_args: further runner/run.ps1 parameters, e.g. ['-Hak', 'a.hak', '-Width', '1920']."""
+    if clicks not in ('', 'dry', 'sdl'):
+        raise ValueError("clicks must be '', 'dry' or 'sdl'")
+    runs = _runs()
+    log = runs / f'{_name(name)}.runner.log'
+    if log.is_file() and EXIT_LINE not in log.read_text(encoding='utf-8', errors='replace'):
+        return f'RUN BUSY {name}: still running (see run_status)'
+    cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'runner' / 'run.ps1'),
+           '-Profile', _name(profile, 'profile'), '-Module', Path(mod).stem, '-Mod', mod, '-Out', str(runs / name),
+           '-Scale', scale, '-Timeout', str(timeout), *(['-Clicks', clicks] if clicks else []), *extra_args]
+    runs.mkdir(parents=True, exist_ok=True)
+    out = open(log, 'w', encoding='utf-8')
+    proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ROOT)
+
+    def finish():   # shortcut: a server killed mid-run leaves the log without its exit line; start a new run name then
+        code = proc.wait()
+        out.write(f'\n{EXIT_LINE}{code}\n')
+        out.close()
+    threading.Thread(target=finish, daemon=True).start()
+    return f'RUN STARTED {name} (poll run_status; the runner stops by itself after {timeout} s)'
+
+
+@server.tool()
+def run_status(name: str, prefix: str = 'STLOG') -> str:
+    """State of a run. While it runs: the last runner lines. When finished: the runner output and exit code,
+    the bot result (PASS/FAIL lines of the bot's log prefix), engine and script errors of every log, the frame
+    list and one line VERDICT PASS|FAIL. PASS needs all three: runner exit 0, RESULT PASS, no LOGERR FAIL."""
+    runs = _runs()
+    log = runs / f'{_name(name)}.runner.log'
+    if not log.is_file():
+        return f'RUN UNKNOWN {name}: no such run (run_start first)'
+    lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
+    done = [ln for ln in lines if ln.startswith(EXIT_LINE)]
+    if not done:
+        return 'RUN RUNNING\n' + '\n'.join(lines[-6:])
+    out = runs / name
+    client = out / 'nwclientLog1.txt'
+    result = _cli(ROOT / 'tools' / 'result_from_log.py', client, '--prefix', prefix)
+    errors = [_cli(ROOT / 'tools' / 'log_errors.py', f, '--prefix', prefix) for f in sorted(out.glob('nw*Log*.txt'))]
+    ok = done[-1] == EXIT_LINE + '0' and 'RESULT PASS' in result and errors and all(e.endswith('exit 0') for e in errors)
+    return '\n'.join(['RUN FINISHED', *lines[-25:], result, *errors, 'frames: ' + ', '.join(_frames(name)),
+                      f"VERDICT {'PASS' if ok else 'FAIL'}"])
+
+
+@server.tool()
+def run_frames(name: str) -> list[str]:
+    """File names of the frames of a run (sig_<N>.png shots, click_<id>_<name>.png, burst_<k>.png)."""
+    return _frames(name)
+
+
+@server.tool()
+def run_frame(name: str, frame: str) -> Image:
+    """One frame of a run as a picture. A verdict on how a window looks needs every frame opened."""
+    path = _runs() / _name(name) / _name(frame, 'frame')
+    if path.suffix != '.png' or not path.is_file():
+        raise ValueError(f'no such frame: {frame} (see run_frames)')
+    from PIL import Image as Picture
+    data = io.BytesIO()
+    Picture.open(path).convert('RGB').save(data, 'JPEG', quality=85)   # a PNG of a game frame is ~10x larger
+    return Image(data=data.getvalue(), format='jpeg')
+
+
+@server.tool()
+def capabilities() -> str:
+    """What real input (mouse, keys) is proven to work, per kind of element, and for which game build."""
+    return (ROOT / 'skills' / 'nwn-test' / 'references' / 'capabilities.md').read_text(encoding='utf-8')
+
+
+if __name__ == '__main__':
+    server.run()

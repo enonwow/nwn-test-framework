@@ -1,0 +1,61 @@
+"""MCP server without the game: names, run states and the verdict. Run: python -B -m unittest discover tests"""
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FIX = ROOT / 'tests' / 'fixtures'
+sys.path.insert(0, str(ROOT / 'mcp_server'))
+try:
+    import nwntf_mcp
+except ImportError:   # the mcp package is not installed
+    nwntf_mcp = None
+
+
+@unittest.skipIf(nwntf_mcp is None, 'mcp package not installed')
+class Server(unittest.TestCase):
+    def setUp(self):
+        self.runs = Path(tempfile.mkdtemp())
+        self.old = nwntf_mcp._runs
+        nwntf_mcp._runs = lambda: self.runs
+
+    def tearDown(self):
+        nwntf_mcp._runs = self.old
+        shutil.rmtree(self.runs, ignore_errors=True)
+
+    def finished(self, fixture, exit_code=0):
+        (self.runs / 'r').mkdir()
+        shutil.copy(FIX / fixture, self.runs / 'r' / 'nwclientLog1.txt')
+        (self.runs / 'r' / 'sig_1.png').write_bytes(b'')
+        (self.runs / 'r.runner.log').write_text(f'finished done=True\n{nwntf_mcp.EXIT_LINE}{exit_code}\n', encoding='utf-8')
+        return nwntf_mcp.run_status('r', 'SMOKE')
+
+    # FAILS WHEN: a name with a path part reaches the file system
+    def test_rejects_paths_as_names(self):
+        for bad in ('..', '../x', 'a/b', 'C:\\x', ''):
+            with self.assertRaises(ValueError):
+                nwntf_mcp.run_frames(bad)
+            with self.assertRaises(ValueError):
+                nwntf_mcp.run_frame('r', bad)
+
+    # FAILS WHEN: a run without its exit line is reported as finished, or an unknown run as known
+    def test_unknown_and_running(self):
+        self.assertTrue(nwntf_mcp.run_status('r').startswith('RUN UNKNOWN'))
+        (self.runs / 'r.runner.log').write_text('client started\n', encoding='utf-8')
+        self.assertTrue(nwntf_mcp.run_status('r').startswith('RUN RUNNING'))
+        self.assertTrue(nwntf_mcp.run_start('r', 'x.mod').startswith('RUN BUSY'))
+
+    # FAILS WHEN: the verdict is PASS although the bot failed, the runner failed or the log has a script error
+    def test_verdict(self):
+        text = self.finished('log_pass.txt')
+        self.assertIn('VERDICT PASS', text)
+        self.assertIn('frames: sig_1.png', text)
+        for fixture, code in (('log_fail.txt', 0), ('log_pass.txt', 1), ('log_errors.txt', 0), ('log_no_summary.txt', 0)):
+            shutil.rmtree(self.runs / 'r')
+            self.assertIn('VERDICT FAIL', self.finished(fixture, code), fixture)
+
+
+if __name__ == '__main__':
+    unittest.main()
