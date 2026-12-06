@@ -14,8 +14,11 @@ First command: `python tools/doctor.py`.
 ## Install the skills
 
 ```
-/plugin install nwn-test-framework --marketplace <owner>/nwn-test-framework
+/plugin marketplace add <owner>/nwn-test-framework
+/plugin install nwn-test-framework@nwn-test-framework
 ```
+
+The plugin gives the agent the skills. The tools run from a clone of this repository: clone it and fill in `nwntf.json` there.
 
 ## Requirements
 

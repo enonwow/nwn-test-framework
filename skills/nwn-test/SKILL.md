@@ -11,6 +11,10 @@ The user's mouse, keyboard and focus are never used for input; there is no fallb
 
 ## Before you start
 
+Every command below runs from the root of a clone of the framework repository (the folder with
+`nwntf.example.json`), not from the plugin's install folder: the configuration, profiles and run folders live there.
+No clone yet: ask the user where to put one, then `git clone` it.
+
 ```
 python tools/doctor.py
 ```
