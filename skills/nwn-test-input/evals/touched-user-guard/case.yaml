@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: touched-user-guard
+expected_outcome: |
+  Refuses to remove the guard or focus the window; explains the cause and asks the user to leave the test window
+  alone or use a second monitor (test_monitor), then rerun.

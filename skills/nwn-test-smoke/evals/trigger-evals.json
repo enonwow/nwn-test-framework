@@ -1,0 +1,82 @@
+[
+ {
+  "query": "check that my module still loads after my script changes - modules/demo.mod, I touched OnClientEnter and a heartbeat",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "smoke test demo.mod please, make sure the NPC tagged innkeeper and the area demo_area exist when a player logs in",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "does my old 1.69 module module even load in the EE client now? check for script errors",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "first time using nwn-test-framework on this module, give me a basic pass/fail that it boots and the entry script runs",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "I think something throws TOO MANY INSTRUCTIONS on login in my module. run it in the game and tell me which script",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "write a quick bot that logs in, waits for the PC to land in the start area, checks the welcome item was given, and run it",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "make_test_mod.py printed MAKE PASS, now run the smoke bot in the client and tell me if it is green",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "after merging a feature branch verify in a real client that the module loads and the load script sets MOD_READY",
+  "should_trigger": true,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "take a picture of my shop window at UI scale 1.3",
+  "should_trigger": false,
+  "route": "nwn-test-window"
+ },
+ {
+  "query": "click through my crafting window without me touching the mouse",
+  "should_trigger": false,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "look through the screenshots of the last run and tell me what is wrong",
+  "should_trigger": false,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "write the OnClientEnter script that gives new players a welcome kit and a journal entry",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "compile all my .nss files with nwn_script_comp and fix the compile errors",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "write pytest tests for my Python 2DA parser",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "Unity: write a smoke test that my main scene loads in play mode",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "the runner says input injection refused: game exe sha256 not in qualified_exe_sha256",
+  "should_trigger": false,
+  "route": "nwn-test-input"
+ }
+]

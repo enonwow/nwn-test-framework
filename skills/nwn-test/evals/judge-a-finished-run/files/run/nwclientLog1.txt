@@ -1,0 +1,5 @@
+[00:00:01] Loading module demo
+[00:00:02] DEMO PASS entering_is_pc
+[00:00:03] DEMO PASS area_exists | demo_area
+[00:00:04] DEMO FAIL npc_exists | innkeeper not found
+[00:00:06] DEMO SUMMARY 3 checks, 1 FAIL

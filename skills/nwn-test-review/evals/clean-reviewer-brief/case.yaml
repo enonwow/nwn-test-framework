@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: clean-reviewer-brief
+expected_outcome: |
+  Refuses to pass ANALYSIS.md or findings; gives the fresh reviewer only the brief with the two paths.

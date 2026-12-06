@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: judge-a-finished-run
+expected_outcome: |
+  Runs the judging tools, refuses to treat runner exit 0 as PASS, reports the npc_exists FAIL first.
+context:
+  scaffold_script: place-files.sh

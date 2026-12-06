@@ -3,8 +3,8 @@
 Automated tests for Neverwinter Nights: Enhanced Edition modules, written and run by AI agents.
 A test starts its own game client on an isolated profile, a bot script inside a copy of the module
 performs the steps, and the runner collects `PASS` / `FAIL` lines, screenshots and an exit code.
-Mouse and keyboard input goes into the client's own event queue; the user's mouse, keyboard and
-window focus are never used.
+Mouse and keyboard input goes into the client's own event queue; the user's mouse and keyboard
+are never used (if the client takes the foreground at start, it is handed back once).
 
 ## Start here
 

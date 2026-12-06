@@ -1,0 +1,82 @@
+[
+ {
+  "query": "click through my crafting window without me touching the mouse",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "press the Combine button in craft_win and check the item really gets created",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "type 'Ser Aldo' into the rename field and hit Enter, then check the name variable on the PC",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "test that the tooltip shows when the mouse hovers over the Sell button",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "drag the volume slider in my options NUI to the right end and verify the bind",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "my run stopped with FAIL input_touched_user, what now",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "the runner logged sdl click 640,512 FAILED: virtual_sdl_window_not_ready, can you fix it",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "the game updated on Steam, qualify the new build so the real input tests run again",
+  "should_trigger": true,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "take a picture of my shop window at UI scale 1.3",
+  "should_trigger": false,
+  "route": "nwn-test-window"
+ },
+ {
+  "query": "open my shop window by script and screenshot each tab",
+  "should_trigger": false,
+  "route": "nwn-test-window"
+ },
+ {
+  "query": "smoke test the module, does it load",
+  "should_trigger": false,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "review the click_*.png frames from the sdl run and list the UI defects",
+  "should_trigger": false,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "write an AutoHotkey macro that presses quickbar slot 1 in NWN every 5 seconds while I am afk",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "write the NUI event script that handles the Combine button click",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "Unity: simulate mouse clicks on my UI buttons in a PlayMode test",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "rebind my NWN keys so Q opens the inventory",
+  "should_trigger": false,
+  "route": "none"
+ }
+]

@@ -37,7 +37,7 @@ class SecretScan(unittest.TestCase):
             'account_path': 'C:' + '\\Users\\' + 'someone\\Documents',
             'email': 'write to someone' + '@' + 'mail.org',
             'ip_address': 'server 192.' + '168.1.20',
-            'non_ascii': 'za\u017c\u00f3\u0142\u0107',
+            'non_ascii': 'caf\u00e9',
             'webhook': 'https://discord' + '.com/api/webhooks/123456/abc',
             'private_key': '-----BEGIN RSA ' + 'PRIVATE KEY-----',
         }

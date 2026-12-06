@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: builds-test-copy
+expected_outcome: |
+  Writes a smoke bot from examples/smoke-minimal, builds a test copy with make_test_mod.py, runs it with the
+  runner and judges with result_from_log.py and log_errors.py; the source module is untouched.

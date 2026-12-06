@@ -120,7 +120,7 @@ T 'profile_template_clean' {
 # FAILS WHEN: a shot line without its frame or a code used twice passes, or a quoted shot line counts as a shot
 T 'shot_lines' {
   $d = Join-Path $tmp 'shots'; New-Item -ItemType Directory $d | Out-Null
-  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG shot a code 1`n[t] XLOG SDPEAK x 1 us 1 after: shot a code 1`n[t] XLOG shot b code 2"
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG shot a code 1`n[t] XLOG NOTE x 1 us 1 after: shot a code 1`n[t] XLOG shot b code 2"
   Set-Content (Join-Path $d 'sig_1.png') ''
   $r = Test-ShotLines $d ''
   if ($r.Verdict -ne 'FAIL' -or $r.Line -notmatch '2 \(' -or $r.Line -match 'twice') { return "1: $($r.Line)" }

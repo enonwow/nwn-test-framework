@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: crafting-click-through
+expected_outcome: |
+  Uses StClick requests with an effect check each, -Clicks dry and click_marks.py before -Clicks sdl, checks
+  build qualification, never uses OS-level input.

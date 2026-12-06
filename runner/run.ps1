@@ -36,10 +36,13 @@ if ($Clicks -eq 'sdl' -and -not (Test-QualifiedExe $sha $cfg) -and $env:NWNTF_QU
 $mon = Get-TestMonitor $cfg.test_monitor
 if ($X -eq [int]::MinValue) { $X = $mon.WorkingArea.X + 20 }
 if ($Y -eq [int]::MinValue) { $Y = $mon.WorkingArea.Y + 20 }
-$P = if ([IO.Path]::IsPathRooted($Profile)) { $Profile } else { Join-Path $cfg.profiles_dir $Profile }
+if ($Profile -notmatch '^[\w.-]+$' -or $Profile -match '^\.+$') { throw "-Profile is a folder name under profiles_dir, not a path: $Profile" }   # never a real game home
+$P = Join-Path $cfg.profiles_dir $Profile
 $P = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($P)   # absolute: nwmain starts in the game folder
 if (-not $Out) { $Out = Join-Path $cfg.runs_dir "$Module`_ui$Scale`_${Width}x$Height" }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)   # .NET Shot() resolves against the process cwd
+$runsRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($cfg.runs_dir).TrimEnd('\') + '\'
+if (-not $Out.StartsWith($runsRoot, [StringComparison]::OrdinalIgnoreCase) -or $Out.Contains('..')) { throw "-Out must be a folder under runs_dir ($runsRoot): the run folder is emptied at start" }
 $lock = Lock-Profile $P
 trap { Unlock-Profile $lock; break }   # a throw before the client's finally frees the profile
 

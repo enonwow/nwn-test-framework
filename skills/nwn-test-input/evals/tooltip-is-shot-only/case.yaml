@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: tooltip-is-shot-only
+expected_outcome: |
+  Uses a #hover request; says tooltips are SHOT_ONLY (no script readback) and the frame must be opened; does not
+  fake a tooltip StCheck.

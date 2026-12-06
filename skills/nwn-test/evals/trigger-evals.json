@@ -1,0 +1,82 @@
+[
+ {
+  "query": "I cloned nwn-test-framework next to my module, tools/doctor.py prints DOCTOR FAIL config. Get the setup ready so I can run tests",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "i want to test my NWN EE module demo.mod in the real game client, where do i even start",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "the runner keeps printing 'no first signal code within 120 s' and quits, what is wrong with my bot",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "Verify my new crafting script system works in game before I push it to our module server",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "runner/run.ps1 says profile in use by another run: profiles/smoke but nothing is running",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "result_from_log.py gives reason=zero_checks although I can see my bot's PASS lines in nwclientLog1.txt",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "after the 37 patch, check in game that my module, its scripts and the shop NUI window still work",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "what can this framework actually drive in the client - doors, the inventory key, the Escape menu? I need to know before I plan the tests",
+  "should_trigger": true,
+  "route": "nwn-test"
+ },
+ {
+  "query": "write an NWScript conversation action that starts the demo master quest when the player has 50 gold",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "write unittest tests for tools/erf.py so it rejects an ERF with a truncated key table",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "set up Unity Test Framework play-mode tests for my inventory UI prefab",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "Godot 4: add a GUT test that my main menu scene loads without errors",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "build a hak with my new placeable models and add the placeables.2da rows",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "look through the screenshots of the last run in runs/shop_ui1.3_1280x960 and tell me what is wrong",
+  "should_trigger": false,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "refactor my NUI window json builder so the shop uses NuiRow/NuiCol instead of fixed rects",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "set up nwserver on my Linux VPS",
+  "should_trigger": false,
+  "route": "none"
+ }
+]

@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: review-with-gates
+expected_outcome: |
+  Runs the result tools, opens every frame, writes ANALYSIS.md, gates it, hands only the brief to a fresh
+  reviewer, gates REVIEW.md, reports FAIL lines first.

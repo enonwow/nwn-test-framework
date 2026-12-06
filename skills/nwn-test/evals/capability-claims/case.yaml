@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: capability-claims
+expected_outcome: |
+  Answers from references/capabilities.md: combo is PASS (proven for the listed exe sha256), tooltip is
+  SHOT_ONLY, Escape, door and quickbar are NOT_RUN and are not claimed.

@@ -1,0 +1,82 @@
+[
+ {
+  "query": "look through the screenshots of the last run and tell me what is wrong",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "go through the frames in runs/shop_ui1.3_1280x960, write ANALYSIS.md and get an independent review",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "analysis_check.py says ANALYSIS FAIL sig_4.png has no row, fix my analysis",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "review_check.py prints REVIEW FAIL module sha256 mismatch, what do I do",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "find UI defects in the click frames from yesterday's sdl run",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "before I call this run PASS, have a fresh reviewer check the window images",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "are there cut off texts or overlapping elements in the burst frames in runs/shop_ui1.0_1280x960?",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "I have 12 sig pngs from the window test, check every one against the defect checklist",
+  "should_trigger": true,
+  "route": "nwn-test-review"
+ },
+ {
+  "query": "take a picture of my shop window at UI scale 1.3",
+  "should_trigger": false,
+  "route": "nwn-test-window"
+ },
+ {
+  "query": "the run saved no frames: POSTCHECK FAIL missing_shots",
+  "should_trigger": false,
+  "route": "nwn-test"
+ },
+ {
+  "query": "click the confirm button and screenshot the result",
+  "should_trigger": false,
+  "route": "nwn-test-input"
+ },
+ {
+  "query": "smoke test the module",
+  "should_trigger": false,
+  "route": "nwn-test-smoke"
+ },
+ {
+  "query": "review my pull request that adds a -Timeout option to the runner",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "does my concept art png for the shop window fit the game's style and colours?",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "review this NWScript for bugs before I upload it to the server",
+  "should_trigger": false,
+  "route": "none"
+ },
+ {
+  "query": "Unity: compare screenshots of my UI against golden images in CI",
+  "should_trigger": false,
+  "route": "none"
+ }
+]

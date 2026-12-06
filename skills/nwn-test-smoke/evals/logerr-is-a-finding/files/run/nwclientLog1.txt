@@ -1,0 +1,5 @@
+[00:00:01] Loading module demo
+[00:00:02] DEMO PASS entering_is_pc
+[00:00:03] Script hb_tide, OID: 80000001, Tag: , ERROR: TOO MANY INSTRUCTIONS
+[00:00:04] DEMO PASS npc_exists | innkeeper
+[00:00:06] DEMO SUMMARY 2 checks, 0 FAIL

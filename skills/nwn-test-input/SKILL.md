@@ -1,6 +1,6 @@
 ---
 name: nwn-test-input
-description: Drives real mouse and keyboard input into the framework's own Neverwinter Nights client (click, hover, drag, wheel, typing, keys) through StClick requests and the SDL event queue of that client, never the user's mouse or keyboard, and verifies each effect. Use for "click the button in my NUI window", "type into the field", "test the tooltip on hover", "drag the slider", "press Enter in the game", or when a run reports input_touched_user or an sdl FAILED line.
+description: Drives real mouse and keyboard input into the framework's own Neverwinter Nights client (click, hover, drag, wheel, typing, keys) through StClick requests and that client's SDL queue, never the user's mouse or keyboard, and verifies each effect. Use for "click the button in my NUI window", "type into the field", "test the tooltip on hover", "drag the slider", qualifying a new game build, or when a run reports input injection refused, input_touched_user or an sdl FAILED line.
 ---
 
 # nwn-test-input

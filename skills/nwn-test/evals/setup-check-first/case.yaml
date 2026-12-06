@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: setup-check-first
+expected_outcome: |
+  Runs tools/doctor.py first, reports its FAIL lines, does not invent game paths in nwntf.json, routes to a
+  smoke test as the first test, and reports in the nwn-test format.

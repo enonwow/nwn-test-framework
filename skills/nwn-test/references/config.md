@@ -31,7 +31,7 @@ Example (`nwntf.example.json`):
 
 ## Profile
 
-`-Profile <name>` is a folder under `profiles_dir` (or an absolute folder). It is the client's `-userdirectory`, so the
+`-Profile <name>` is a folder name under `profiles_dir`, never a path. It is the client's `-userdirectory`, so the
 test never reads or writes the user's own game home. On first use it gets `settings.tml` from `runner/profile-template`.
 Each run patches window size, position, UI scale and language, copies the module to `modules/<Module>.mod`, copies
 `-Hak` files (removed after the run), hard-links `-LinkHak` / `-Tlk` names from `nwn_home`, and clears `logs/`.
