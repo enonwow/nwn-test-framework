@@ -1,0 +1,7 @@
+{
+  "name": "nwn-test-framework",
+  "owner": {"name": "nwn-test-framework maintainers"},
+  "plugins": [
+    {"name": "nwn-test-framework", "source": "./", "description": "Automated tests of Neverwinter Nights: Enhanced Edition modules in the game client."}
+  ]
+}

@@ -1,0 +1,13 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  gates:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/size_check.py
+      - run: python tools/secret_scan.py
+      - run: python -m unittest discover tests -v

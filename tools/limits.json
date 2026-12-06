@@ -1,0 +1,16 @@
+{
+  "md_line_length": 140,
+  "skill_description_max": 500,
+  "rules": [
+    {"glob": "skills/*/SKILL.md", "lines": 100, "bytes": 5120},
+    {"glob": "skills/*/references/capabilities.md", "lines": 400, "bytes": 32768},
+    {"glob": "skills/*/references/*.md", "lines": 150, "bytes": 8192},
+    {"glob": "README.md", "lines": 60, "bytes": 8192},
+    {"glob": "*.md", "lines": 150, "bytes": 8192},
+    {"glob": "runner/run.ps1", "lines": 150},
+    {"glob": "nss/lib_selftest.nss", "lines": 150},
+    {"glob": "*.ps1", "lines": 300},
+    {"glob": "*.py", "lines": 300},
+    {"glob": "*.nss", "lines": 300}
+  ]
+}

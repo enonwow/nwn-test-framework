@@ -1,0 +1,41 @@
+# nwn-test-framework
+
+Automated tests for Neverwinter Nights: Enhanced Edition modules, written and run by AI agents.
+A test starts its own game client on an isolated profile, a bot script inside a copy of the module
+performs the steps, and the runner collects `PASS` / `FAIL` lines, screenshots and an exit code.
+Mouse and keyboard input goes into the client's own event queue; the user's mouse, keyboard and
+window focus are never used.
+
+Status: early skeleton. The runner, the bot library and the skills arrive in the next stages.
+
+## Install the skills
+
+```
+/plugin install nwn-test-framework --marketplace <owner>/nwn-test-framework
+```
+
+## Requirements
+
+- Windows 10 or 11, Windows PowerShell 5.1, Python 3
+- Neverwinter Nights: Enhanced Edition (the client is the only game component needed)
+- A NWScript compiler (neverwinter.nim tools)
+
+## Layout
+
+| Folder | Content |
+|---|---|
+| `skills/` | Agent skills: the entry point for agents |
+| `docs/` | Architecture and configuration, for people |
+| `runner/`, `nss/`, `input/` | The framework: runner, bot library, input injector |
+| `tools/` | Command line tools; each prints its usage with `--help` |
+| `examples/` | Small complete tests to copy |
+| `suites/capability/` | Proof of what the framework can drive, built only on its public interface |
+| `tests/` | Tests of the framework itself |
+
+## Gates before every push
+
+```
+python tools/size_check.py
+python tools/secret_scan.py
+python -m unittest discover tests
+```

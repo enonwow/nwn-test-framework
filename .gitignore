@@ -1,0 +1,6 @@
+nwntf.json
+runs/
+profiles/
+*.log
+__pycache__/
+.env
