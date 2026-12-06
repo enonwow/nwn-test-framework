@@ -1,0 +1,12 @@
+[
+  {"name": "check_fails", "bots": ["tests/faults/ft_check.nss"], "entry": "ft_check", "clicks": "", "exit": 0,
+   "expect": "RESULT FAIL checks=1 fail=1"},
+  {"name": "no_done", "bots": ["tests/faults/ft_nodone.nss"], "entry": "ft_nodone", "clicks": "", "exit": 1, "timeout": 60,
+   "expect": "FAIL runner_done: bot did not signal the end"},
+  {"name": "script_error", "bots": ["tests/faults/ft_scripterr.nss"], "entry": "ft_scripterr", "clicks": "", "exit": 0,
+   "expect": "LOGERR FAIL [0-9]+: script_error"},
+  {"name": "missing_shot", "bots": ["tests/faults/ft_noshot.nss"], "entry": "ft_noshot", "clicks": "", "exit": 1,
+   "expect": "POSTCHECK FAIL missing_shots: 1 of 1 shots without a frame"},
+  {"name": "click_miss", "bots": ["examples/nui-window/nui_win.nss", "examples/nui-window/nui_ev.nss", "tests/faults/ft_clickmiss.nss"],
+   "entry": "ft_clickmiss", "clicks": "sdl", "exit": 0, "expect": "FAIL button_effect [|] presses 0"}
+]

@@ -4,12 +4,15 @@
 //   table m(dry): written by the runner; 1 (or no row) = the runner does not click.
 // Coordinates are client pixels (= NUI pixels at UI scale 1.0). sTxt: "" click, "#hover" move
 // and wait nHover ms then shoot, "#drag" press at x,y and release at x2,y2, any other text =
-// click into the field and type it. Each request leaves click_<id>_<name>.png.
+// click into the field and type it (the field is cleared with End + 12 x Backspace first), "#wheel" turn the
+// wheel nHover steps (-10..10) at x,y, "#key:<name>" one key (Enter, Escape, Tab, F1.., letters, digits).
+// Each request leaves click_<id>_<name>.png. sName has no spaces.
 #include "st_core"
 
 // Queues one input request for the runner and logs "click <id> <name> at x,y[ text][ to x2,y2]".
 void StClick(int x, int y, string sName, string sTxt = "", int nHover = 0, int x2 = 0, int y2 = 0)
 {
+    if(FindSubString(sName, " ") >= 0) { StCheck("click_valid " + sName, FALSE, "no space in the name"); return; }
     int n = GetLocalInt(GetModule(), "ST_CLICK") + 1;
     SetLocalInt(GetModule(), "ST_CLICK", n);
     sqlquery q = SqlPrepareQueryCampaign("st_click", "INSERT INTO c VALUES(@i, @x, @y, @x2, @y2, @h, @t, @n)");

@@ -80,7 +80,7 @@ def items(config_path=None):
         out.append(('PASS', 'config', str(Path(config_path) if config_path else config.default_path())))
     except config.ConfigError as exc:
         cfg = None
-        out.append(('FAIL', 'config', str(exc)))
+        out.append(('FAIL', 'config', str(exc).replace(f'; {config.HINT}', '').replace(f' ({config.HINT})', '')))
     if cfg:
         exe = config.game_exe(cfg)
         if exe.is_file():

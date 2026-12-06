@@ -79,11 +79,11 @@ class EventEncoding(unittest.TestCase):
         expected = {'Return': (40, 13), 'Escape': (41, 27), 'Tab': (43, 9), 'Space': (44, 32), 'Backspace': (42, 8),
                     'Delete': (76, 0x4000004C), 'Home': (74, 0x4000004A), 'End': (77, 0x4000004D),
                     'Right': (79, 0x4000004F), 'Left': (80, 0x40000050), 'Down': (81, 0x40000051), 'Up': (82, 0x40000052),
-                    'A': (4, 97), 'D': (7, 100), 'S': (22, 115), 'W': (26, 119), '1': (30, 49), '9': (38, 57),
+                    'A': (4, 97), 'D': (7, 100), 'S': (22, 115), 'W': (26, 119), '1': (30, 49), '9': (38, 57), '0': (39, 48), 'I': (12, 105), 'Z': (29, 122),
                     'F1': (58, 0x4000003A), 'F12': (69, 0x40000045)}
         for name, pair in expected.items():
             self.assertEqual(pair, k[name], name)
-        self.assertEqual(9 + 12, len([n for n in k if n.isdigit() or (n[0] == 'F' and n[1:].isdigit())]))
+        self.assertEqual(10 + 12, len([n for n in k if n.isdigit() or (n[0] == 'F' and n[1:].isdigit())]))
 
     def test_key_event_layout(self):
         data = sdl_events.key_event(3, 'F5', True)

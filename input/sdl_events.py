@@ -6,7 +6,7 @@ SDL_KEYDOWN, SDL_KEYUP, SDL_TEXTINPUT = 0x300, 0x301, 0x303
 SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL = 0x400, 0x401, 0x402, 0x403
 
 # name -> (SDL_Scancode, SDL_Keycode). Scancodes from SDL_scancode.h (USB HID usage ids):
-# A=4 D=7 S=22 W=26, 1..9=30..38, Return=40, Escape=41, Backspace=42, Tab=43, Space=44,
+# A..Z=4..29, 1..9=30..38, 0=39, Return=40, Escape=41, Backspace=42, Tab=43, Space=44,
 # F1..F12=58..69, Home=74, Delete=76, End=77, Right=79, Left=80, Down=81, Up=82.
 # Keycodes: printable keys use their character; the others are scancode | 0x40000000.
 _SCANCODE_MASK = 1 << 30
@@ -15,7 +15,8 @@ KEY_CODES = {'Backspace': (42, 8), 'Delete': (76, 1073741900),
              'Home': (74, 1073741898), 'End': (77, 1073741901),
              'Left': (80, 1073741904), 'Right': (79, 1073741903),
              'Up': (82, 1073741906), 'Down': (81, 1073741905),
-             'W': (26, ord('w')), 'A': (4, ord('a')), 'S': (22, ord('s')), 'D': (7, ord('d'))}
+             '0': (39, ord('0'))}
+KEY_CODES.update({chr(65 + i): (4 + i, 97 + i) for i in range(26)})   # A..Z
 KEY_CODES.update({str(d): (29 + d, ord(str(d))) for d in range(1, 10)})
 KEY_CODES.update({'F%d' % n: (57 + n, (57 + n) | _SCANCODE_MASK) for n in range(1, 13)})
 

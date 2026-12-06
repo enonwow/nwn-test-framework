@@ -44,11 +44,13 @@ def problems(root, limits):
         if len(data) > rule.get('bytes', 10 ** 9):
             out.append(f"{name}: {len(data)} bytes > {rule['bytes']}")
         if name.endswith('.md'):
-            longest = max((len(line) for line in lines if '](' not in line and '|' not in line), default=0)
+            body = re.sub(r'\A---\r?\n.*?\r?\n---', '', text, flags=re.S).splitlines()   # front matter: checked below
+            longest = max((len(line) for line in body if '](' not in line and '|' not in line), default=0)
             if longest > limits['md_line_length']:
                 out.append(f"{name}: line of {longest} chars > {limits['md_line_length']}")
         if name.endswith('/SKILL.md'):
-            size = len(description_of(text))
+            desc = description_of(text)
+            size = 0 if desc[:1] in ('>', '|') else len(desc)   # a wrapped description is not measured: one line only
             if not 0 < size <= limits['skill_description_max']:
                 out.append(f"{name}: description {size} chars, want 1..{limits['skill_description_max']}")
     return out

@@ -24,6 +24,8 @@ function Read-SignalCode {
     Start-Sleep -Milliseconds 1200
     if ([HW]::Code($h, 0) -gt 0) { $code = [HW]::Code($h, 0) }
   }
+  # a code must hold for two reads: the signal window fading in shows in-between colours that decode as other codes
+  if ($code -gt 0 -and $code -ne $script:last) { Start-Sleep -Milliseconds 80; if ([HW]::Code($h, 2) -ne $code -and [HW]::Code($h, 0) -ne $code) { return 0 } }
   $code
 }
 

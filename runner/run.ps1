@@ -32,7 +32,7 @@ $cfg = Read-NwntfConfig (Join-Path $repo 'nwntf.json')
 $exe = Get-GameExe $cfg
 $sha = Get-Sha256 $exe
 "game exe sha256 $sha"
-if ($Clicks -eq 'sdl' -and -not (Test-QualifiedExe $sha $cfg)) { throw "input injection refused: game exe sha256 $sha is not in qualified_exe_sha256 of nwntf.json (qualify this build with: python tools/qualify.py)" }
+if ($Clicks -eq 'sdl' -and -not (Test-QualifiedExe $sha $cfg) -and $env:NWNTF_QUALIFY_RUN -ne '1') { throw "input injection refused: game exe sha256 $sha is not in qualified_exe_sha256 of nwntf.json (qualify this build with: python tools/qualify.py)" }
 $mon = Get-TestMonitor $cfg.test_monitor
 if ($X -eq [int]::MinValue) { $X = $mon.WorkingArea.X + 20 }
 if ($Y -eq [int]::MinValue) { $Y = $mon.WorkingArea.Y + 20 }

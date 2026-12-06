@@ -76,7 +76,7 @@ class SizeCheck(unittest.TestCase):
         self.assertIn('line of 200 chars', found)
 
     def test_rejects_missing_or_long_description(self):
-        for desc in ('', 'd' * 600):
+        for desc in ('', 'd' * 600, '>' + chr(10) + '  wrapped'):
             body = f'---\nname: x\ndescription: {desc}\n---\nbody\n'
             self.assertTrue(size_check.problems(tree({'skills/x/SKILL.md': body}), LIMITS), desc[:5])
 

@@ -6,7 +6,10 @@ performs the steps, and the runner collects `PASS` / `FAIL` lines, screenshots a
 Mouse and keyboard input goes into the client's own event queue; the user's mouse, keyboard and
 window focus are never used.
 
-Status: early skeleton. The runner, the bot library and the skills arrive in the next stages.
+## Start here
+
+Agents: [skills/nwn-test/SKILL.md](skills/nwn-test/SKILL.md). People: [docs/INDEX.md](docs/INDEX.md).
+First command: `python tools/doctor.py`.
 
 ## Install the skills
 

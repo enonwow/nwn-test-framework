@@ -135,7 +135,7 @@ void StShot(string sName, string sWin = "")
 {
     if(sWin != "") StWindowOk(sWin);
     int n = GetLocalInt(GetModule(), "ST_SHOT") + 1;
-    if(n > 42) { StLog("FAIL more than 42 shots: " + sName); return; }
+    if(n > 42 || FindSubString(sName, " ") >= 0) { StCheck("shot_valid " + sName, FALSE, "at most 42 shots, no space in the name"); return; }
     SetLocalInt(GetModule(), "ST_SHOT", n);
     int nCode = n > 21 ? 100 + n - 21 : n;
     object oPC = GetFirstPC();
