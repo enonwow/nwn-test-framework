@@ -10,6 +10,9 @@ log has no script errors. Run `python tools/doctor.py` first (skill `nwn-test`).
 
 ## Steps
 
+With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `scale` and `extra_args` are the runner
+parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
+
 1. Copy `examples/smoke-minimal/smoke_bot.nss` to a work folder outside the module, rename it (a-z 0-9 _, <= 16 chars,
    for example `mymod_smoke.nss`).
 2. Set your own prefix and write the checks: [writing-a-smoke-bot.md](references/writing-a-smoke-bot.md).

@@ -32,6 +32,9 @@ Details and code: [nui-windows.md](references/nui-windows.md). A complete exampl
 
 ## Run at each scale
 
+With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `scale` and `extra_args` are the runner
+parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
+
 ```
 powershell -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.0
 powershell -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.3

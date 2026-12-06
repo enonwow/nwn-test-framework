@@ -8,19 +8,24 @@ are never used (if the client takes the foreground at start, it is handed back o
 
 ## Start here
 
-Agents: [skills/nwn-test/SKILL.md](skills/nwn-test/SKILL.md). People: [docs/INDEX.md](docs/INDEX.md).
-First command: `python tools/doctor.py`.
+1. Clone this repository and copy `nwntf.example.json` to `nwntf.json` (game folder, script compiler, monitor).
+2. Register the [MCP server](docs/MCP.md): it builds test modules, runs the game, gives one verdict per run and
+   returns the screenshots. This is the main way to run tests, for any MCP client:
 
-## Install the skills
+```
+pip install -r requirements.txt
+claude mcp add nwntf -- python <clone>/mcp_server/nwntf_mcp.py
+```
+
+3. Claude Code: add the skills, which teach the agent how to write a test bot:
 
 ```
 /plugin marketplace add <owner>/nwn-test-framework
 /plugin install nwn-test-framework@nwn-test-framework
 ```
 
-The plugin gives the agent the skills. The tools run from a clone of this repository: clone it and fill in `nwntf.json` there.
-
-Agents that are not Claude Code (or prefer tools to commands) use the [MCP server](docs/MCP.md).
+Agents start at [skills/nwn-test/SKILL.md](skills/nwn-test/SKILL.md), people at [docs/INDEX.md](docs/INDEX.md).
+Without MCP every step is also a command (`python tools/doctor.py` first); the skills list both.
 
 Real input is pushed into the test client's own event queue by writing into that process (the game the runner
 started, never another one). Antivirus software may flag this; see `skills/nwn-test-input/references/sdl-guards.md`.
@@ -35,7 +40,8 @@ started, never another one). Antivirus software may flag this; see `skills/nwn-t
 
 | Folder | Content |
 |---|---|
-| `skills/` | Agent skills: the entry point for agents |
+| `mcp_server/` | MCP server: the main way to run tests |
+| `skills/` | Agent skills: how to write a test |
 | `docs/` | Architecture and configuration, for people |
 | `runner/`, `nss/`, `input/` | The framework: runner, bot library, input injector |
 | `tools/` | Command line tools; each prints its usage with `--help` |

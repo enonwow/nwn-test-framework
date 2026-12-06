@@ -11,9 +11,11 @@ The user's mouse, keyboard and focus are never used for input; there is no fallb
 
 ## Before you start
 
-Every command below runs from the root of a clone of the framework repository (the folder with
-`nwntf.example.json`), not from the plugin's install folder: the configuration, profiles and run folders live there.
-No clone yet: ask the user where to put one, then `git clone` it.
+Prefer the `nwntf` MCP tools when the session has them: they run from the right folder and give one verdict.
+Otherwise every command below runs from the root of a clone of the framework repository (the folder with
+`nwntf.example.json`), not from the plugin's install folder. No clone yet: ask the user where to put one.
+
+MCP tool `doctor`, or:
 
 ```
 python tools/doctor.py
@@ -49,10 +51,13 @@ Always start a new module with a smoke test; window and input tests build on a b
 
 ## The pipeline (every skill uses it)
 
-1. Bot: an `.nss` with `#include "lib_selftest"`, own `ST_PREFIX`, ends with `StDone()` ([bot API](references/bot-api.md)).
-2. Build: `python tools/make_test_mod.py --module <src.mod> --bot <bot.nss> --entry <resref> --out <dst.mod>`.
-3. Run: `powershell -File runner/run.ps1 -Profile <name> -Module <name> -Mod <dst.mod>` (one run per profile).
-4. Judge, all of them, on the run folder:
+| Step | MCP tool | Command line |
+|---|---|---|
+| 1. Bot `.nss` ([bot API](references/bot-api.md)) | - | - |
+| 2. Build the test copy | `build_test_module` | `python tools/make_test_mod.py --module <src> --bot <bot.nss> --entry <resref> --out <dst.mod>` |
+| 3. Run | `run_start`, then `run_status` until finished | `powershell -File runner/run.ps1 -Profile <name> -Module <name> -Mod <dst.mod>` |
+| 4. Judge | last line of `run_status`: `VERDICT` | the three commands below, all of them |
+| 5. Look | `run_frame` for every frame | Read every PNG of the run folder |
 
 ```
 python tools/result_from_log.py <out>/nwclientLog1.txt --prefix <PREFIX>

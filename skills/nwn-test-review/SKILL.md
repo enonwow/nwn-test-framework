@@ -10,6 +10,8 @@ Frames to review: every `sig_*.png`, `click_*.png` (not `*_before.png`) and `bur
 
 ## Steps
 
+With the `nwntf` MCP tools: `run_status` runs the result tools of step 1, `run_frames` and `run_frame` open the frames.
+
 1. Result tools on the run folder (skill `nwn-test`): `result_from_log.py` (writes `result.txt`), `log_errors.py`
    on the client and every engine log, `shots_check.py`.
 2. Open EVERY frame with the Read tool, one by one, at full size. Zoom or crop small details with your own tools.

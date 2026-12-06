@@ -7,6 +7,7 @@ run_frames, run_frame, capabilities. A run is started in the background and poll
 because a game run takes minutes. Run names are folder names under runs_dir of the configuration.
 """
 import io
+import json
 import re
 import subprocess
 import sys
@@ -15,8 +16,6 @@ from pathlib import Path
 from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
-import config  # noqa: E402
 
 try:
     from mcp.server.mcpserver import Image, MCPServer
@@ -37,7 +36,11 @@ def _name(value, what='name'):
 
 
 def _runs():
-    return Path(config.load()['runs_dir'])
+    p = subprocess.run([sys.executable, '-B', str(ROOT / 'tools' / 'config.py')], capture_output=True, text=True,
+                       errors='replace', cwd=ROOT, stdin=subprocess.DEVNULL)
+    if p.returncode:
+        raise ToolError((p.stdout + p.stderr).strip() or 'configuration not readable (run doctor)')
+    return Path(json.loads(p.stdout)['runs_dir'])
 
 
 def _cli(*args):

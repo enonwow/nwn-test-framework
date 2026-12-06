@@ -58,6 +58,9 @@ It starts a game client and edits `nwntf.json`: tell the user before running it.
 
 ## Run and judge
 
+With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `scale` and `extra_args` are the runner
+parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
+
 ```
 powershell -File runner/run.ps1 -Profile input -Module <name> -Mod <dst.mod> -Clicks dry
 python tools/click_marks.py <run folder>
