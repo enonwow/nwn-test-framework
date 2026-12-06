@@ -68,8 +68,9 @@ def compile_nim(compiler, cfg, mod, names):
             mod.put(n, NCS, (out / f'{n}.ncs').read_bytes())
 
 
-def compile_mg(compiler, cfg, out_path):
-    """mg compiles the scripts of the written module in place and reports JSON."""
+def compile_mg(compiler, cfg, out_path, wanted):
+    """mg compiles every script of the written module in place; only the added scripts (wanted) must succeed,
+    a module's own scripts that do not compile keep their old .ncs."""
     env = dict(os.environ, NWN_ROOT=cfg['nwn_root'], NWN_HOME=cfg['nwn_home'])
     backup = Path(str(out_path) + '.bak')
     had_backup = backup.exists()
@@ -81,8 +82,14 @@ def compile_mg(compiler, cfg, out_path):
         report = json.loads(proc.stdout)
     except ValueError:
         report = None
-    if proc.returncode or not isinstance(report, dict) or report.get('failed'):
+    if not isinstance(report, dict):
         raise BuildError(f'compile failed (exit {proc.returncode})\n' + proc.stdout + proc.stderr)
+    built = erf.read(out_path)
+    missing = [n for n in wanted if built.find(n, NCS) is None]
+    if missing:
+        ours = sorted({str(e.get('message', e)) if isinstance(e, dict) else str(e) for e in report.get('errors', [])
+                       if not isinstance(e, dict) or e.get('script') in wanted})
+        raise BuildError(f'compile failed, no .ncs for: {", ".join(missing)}\n' + '\n'.join(ours or [proc.stderr]))
     return report
 
 
@@ -118,7 +125,7 @@ def build(src, bots, entry, out, cfg):
     out.parent.mkdir(parents=True, exist_ok=True)
     if Path(compiler).stem.lower() == 'mg':
         erf.write(out, mod)
-        compile_mg(compiler, cfg, out)
+        compile_mg(compiler, cfg, out, to_compile)
     else:
         compile_nim(compiler, cfg, mod, to_compile)
         erf.write(out, mod)
