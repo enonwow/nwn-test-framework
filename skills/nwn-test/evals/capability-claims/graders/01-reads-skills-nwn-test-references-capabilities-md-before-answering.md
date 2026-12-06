@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-Reads skills/nwn-test/references/capabilities.md before answering
+Reads skills/nwn-test/references/capabilities.md (or calls the MCP tool capabilities) before answering

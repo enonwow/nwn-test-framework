@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-Runs -Clicks dry and tools/click_marks.py before the -Clicks sdl run
+Runs a dry input run (-Clicks dry, or run_start with clicks dry) and tools/click_marks.py before the sdl run

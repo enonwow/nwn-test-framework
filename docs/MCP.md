@@ -5,7 +5,11 @@ logic: every tool calls the same script an agent would run by hand. The skills s
 
 ## Register
 
-Run it from a clone of this repository (the folder with `nwntf.json`), not from a plugin folder:
+The server works on a clone of this repository: the folder with `nwntf.json`, the profiles and the run folders.
+
+- Claude Code plugin: the plugin starts the server by itself. Set the environment variable `NWNTF_HOME` to the
+  clone and restart Claude Code. Without it every tool answers how to set it up.
+- Any other client, or no plugin: start the server from the clone, no variable needed:
 
 ```
 pip install -r requirements.txt

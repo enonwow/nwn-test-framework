@@ -17,7 +17,8 @@ pip install -r requirements.txt
 claude mcp add nwntf -- python <clone>/mcp_server/nwntf_mcp.py
 ```
 
-3. Claude Code: add the skills, which teach the agent how to write a test bot:
+3. Claude Code: the plugin brings the skills (how to write a test bot) and starts the same MCP server by itself.
+   Set the environment variable `NWNTF_HOME` to the clone, then (skip the `claude mcp add` above):
 
 ```
 /plugin marketplace add <owner>/nwn-test-framework
@@ -55,4 +56,10 @@ started, never another one). Antivirus software may flag this; see `skills/nwn-t
 python tools/size_check.py
 python tools/secret_scan.py
 python -m unittest discover tests
+```
+
+Skill evals (cases under `skills/*/evals/`, each run is a full Claude session on your own account):
+
+```
+claude plugin eval . --runs 1
 ```

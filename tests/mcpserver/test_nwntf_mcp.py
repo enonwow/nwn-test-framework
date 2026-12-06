@@ -40,6 +40,16 @@ class Server(unittest.TestCase):
             with self.assertRaises(nwntf_mcp.ToolError):
                 nwntf_mcp.run_frame('r', bad)
 
+    # FAILS WHEN: a server without a configured clone runs a tool instead of saying how to set it up
+    def test_no_clone_is_explained(self):
+        old, nwntf_mcp.ROOT = nwntf_mcp.ROOT, self.runs
+        try:
+            with self.assertRaises(nwntf_mcp.ToolError) as caught:
+                nwntf_mcp.doctor()
+        finally:
+            nwntf_mcp.ROOT = old
+        self.assertIn('NWNTF_HOME', str(caught.exception))
+
     # FAILS WHEN: a run without its exit line is reported as finished, or an unknown run as known
     def test_unknown_and_running(self):
         self.assertTrue(nwntf_mcp.run_status('r').startswith('RUN UNKNOWN'))

@@ -1,13 +1,15 @@
 """MCP server (stdio): the framework's command line tools as MCP tools. No logic of its own.
 
-Register it from a clone of the repository (the folder with nwntf.json), for example:
-  claude mcp add nwntf -- python <clone>/mcp_server/nwntf_mcp.py
+It works on a clone of the repository (the folder with nwntf.json): its own folder, or the folder named by the
+environment variable NWNTF_HOME when it is started from somewhere else (the Claude Code plugin does that).
+Without the plugin: claude mcp add nwntf -- python <clone>/mcp_server/nwntf_mcp.py
 Needs the "mcp" Python package (1.x or 2.x). Tools: doctor, build_test_module, run_start, run_status,
 run_frames, run_frame, capabilities. A run is started in the background and polled with run_status,
 because a game run takes minutes. Run names are folder names under runs_dir of the configuration.
 """
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -15,7 +17,8 @@ import threading
 from pathlib import Path
 from typing import Literal
 
-ROOT = Path(__file__).resolve().parents[1]
+# the clone that holds nwntf.json, profiles and runs; a server started from a plugin folder is pointed at it
+ROOT = Path(os.environ.get('NWNTF_HOME') or Path(__file__).resolve().parents[1]).resolve()
 
 try:
     from mcp.server.mcpserver import Image, MCPServer
@@ -35,7 +38,15 @@ def _name(value, what='name'):
     return value
 
 
+def _home():
+    if not (ROOT / 'nwntf.json').is_file():
+        raise ToolError(f'no nwntf.json in {ROOT}: clone the framework repository, copy nwntf.example.json to nwntf.json '
+                        'there and set the environment variable NWNTF_HOME to that folder (then restart the client)')
+    return ROOT
+
+
 def _runs():
+    _home()
     p = subprocess.run([sys.executable, '-B', str(ROOT / 'tools' / 'config.py')], capture_output=True, text=True,
                        errors='replace', cwd=ROOT, stdin=subprocess.DEVNULL)
     if p.returncode:
@@ -45,6 +56,7 @@ def _runs():
 
 def _cli(*args):
     """One framework tool; returns its output and exit code as text."""
+    _home()
     cmd = [sys.executable, '-B', *map(str, args)]
     p = subprocess.run(cmd, capture_output=True, text=True, errors='replace', cwd=ROOT, stdin=subprocess.DEVNULL)
     return f'{(p.stdout + p.stderr).strip()}\nexit {p.returncode}'

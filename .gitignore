@@ -4,3 +4,4 @@ profiles/
 *.log
 __pycache__/
 .env
+evals/results/
