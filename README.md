@@ -22,6 +22,9 @@ The plugin gives the agent the skills. The tools run from a clone of this reposi
 
 Agents that are not Claude Code (or prefer tools to commands) use the [MCP server](docs/MCP.md).
 
+Real input is pushed into the test client's own event queue by writing into that process (the game the runner
+started, never another one). Antivirus software may flag this; see `skills/nwn-test-input/references/sdl-guards.md`.
+
 ## Requirements
 
 - Windows 10 or 11, Windows PowerShell 5.1, Python 3

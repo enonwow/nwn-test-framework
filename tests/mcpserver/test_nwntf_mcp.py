@@ -35,9 +35,9 @@ class Server(unittest.TestCase):
     # FAILS WHEN: a name with a path part reaches the file system
     def test_rejects_paths_as_names(self):
         for bad in ('..', '../x', 'a/b', 'C:\\x', ''):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(nwntf_mcp.ToolError):
                 nwntf_mcp.run_frames(bad)
-            with self.assertRaises(ValueError):
+            with self.assertRaises(nwntf_mcp.ToolError):
                 nwntf_mcp.run_frame('r', bad)
 
     # FAILS WHEN: a run without its exit line is reported as finished, or an unknown run as known

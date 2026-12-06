@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -19,8 +20,10 @@ import config  # noqa: E402
 
 try:
     from mcp.server.mcpserver import Image, MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
 except ImportError:   # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer, Image
+    from mcp.server.fastmcp.exceptions import ToolError
 
 NAME = re.compile(r'[\w.-]+')
 EXIT_LINE = 'RUNNER EXIT '
@@ -29,7 +32,7 @@ server = MCPServer('nwn-test-framework')
 
 def _name(value, what='name'):
     if not NAME.fullmatch(value or '') or set(value) == {'.'}:
-        raise ValueError(f'{what} must be a plain folder or file name (letters, digits, _ . -): {value!r}')
+        raise ToolError(f'{what} must be a plain folder or file name (letters, digits, _ . -): {value!r}')
     return value
 
 
@@ -67,14 +70,12 @@ def build_test_module(module: str, bots: list[str], entry: str, name: str) -> st
 
 
 @server.tool()
-def run_start(name: str, mod: str, clicks: str = '', scale: str = '1.0', timeout: int = 300,
+def run_start(name: str, mod: str, clicks: Literal['', 'dry', 'sdl'] = '', scale: str = '1.0', timeout: int = 300,
               profile: str = 'mcp', extra_args: list[str] = []) -> str:
     """Start one game run in the background and return at once; poll run_status(name) until it is finished.
     name: run name (its folder under runs_dir is emptied first). mod: the test .mod from build_test_module.
     clicks: '' (bot steps by script only), 'dry' or 'sdl' (real input into the client's own event queue).
     extra_args: further runner/run.ps1 parameters, e.g. ['-Hak', 'a.hak', '-Width', '1920']."""
-    if clicks not in ('', 'dry', 'sdl'):
-        raise ValueError("clicks must be '', 'dry' or 'sdl'")
     runs = _runs()
     log = runs / f'{_name(name)}.runner.log'
     if log.is_file() and EXIT_LINE not in log.read_text(encoding='utf-8', errors='replace'):
@@ -127,7 +128,7 @@ def run_frame(name: str, frame: str) -> Image:
     """One frame of a run as a picture. A verdict on how a window looks needs every frame opened."""
     path = _runs() / _name(name) / _name(frame, 'frame')
     if path.suffix != '.png' or not path.is_file():
-        raise ValueError(f'no such frame: {frame} (see run_frames)')
+        raise ToolError(f'no such frame: {frame} (see run_frames)')
     from PIL import Image as Picture
     data = io.BytesIO()
     Picture.open(path).convert('RGB').save(data, 'JPEG', quality=85)   # a PNG of a game frame is ~10x larger

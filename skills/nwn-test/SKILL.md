@@ -60,8 +60,9 @@ python tools/log_errors.py <out>/nwclientLog1.txt --prefix <PREFIX>
 python tools/shots_check.py <out> <out>/nwclientLog1.txt --prefix <PREFIX>
 ```
 
-Runner exit 0 means only: the bot signalled done and every shot line has a frame. It does NOT read PASS/FAIL lines;
-`result_from_log.py` does. Run `log_errors.py` also on every `nwengineLog*.txt` the runner copied into the run folder.
+Runner exit 0 means: the bot signalled done, logged no FAIL line and every shot line has a frame. It does not look
+for script errors and does not compare the lines with the SUMMARY; the two tools above do.
+Run `log_errors.py` also on every `nwengineLog*.txt` the runner copied into the run folder.
 Pixel codes and file names: [pixel protocol](references/pixel-protocol.md).
 
 ## Report format

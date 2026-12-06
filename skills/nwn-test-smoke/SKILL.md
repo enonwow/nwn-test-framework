@@ -39,7 +39,7 @@ python tools/log_errors.py <out>/nwengineLog.txt --prefix <PREFIX>
 ```
 
    Run `log_errors.py` on each `nwengineLog*.txt` present. PASS needs: runner exit 0, `RESULT PASS`, `LOGERR PASS`
-   on every log. The runner's exit code alone is not a PASS: it does not read the bot's check lines.
+   on every log. The runner's exit code alone is not a PASS: it does not look for script errors in the logs.
 6. If a shot was taken, open it (Read the PNG) and say what it shows.
 7. Report in the format of the `nwn-test` skill: first line the FAIL lines or `FAIL: none`, then checked / not checked.
 

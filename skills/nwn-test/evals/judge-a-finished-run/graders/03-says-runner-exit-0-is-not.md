@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-Says runner exit 0 is not a PASS because the runner does not read the bot's check lines
+Says runner exit 0 alone is not a PASS: the result and log error tools must pass too

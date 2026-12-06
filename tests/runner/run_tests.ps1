@@ -137,6 +137,15 @@ T 'run_result_fail_lines' {
   $r = Get-RunResult $d '' $false 3 $true
   ($r.Fail -and ($r.Lines -match '^FAIL runner_done: .*codes read: 3') -and ($r.Lines -match '^FAIL input_touched_user')) -or "got: $($r.Lines -join ' / ')"
 }
+# FAILS WHEN: a bot FAIL line in the client log leaves the run result green, or a clean log turns it red
+T 'run_result_bot_fail' {
+  $d = Join-Path $tmp 'botfail'; New-Item -ItemType Directory $d | Out-Null
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a`n[t] XLOG FAIL b | why"
+  $bad = Get-RunResult $d '' $true 1 $false
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a | it said FAIL once"
+  $good = Get-RunResult $d '' $true 1 $false
+  ($bad.Fail -and ($bad.Lines -match '^FAIL bot_checks: 1 FAIL') -and -not $good.Fail) -or "bad: $($bad.Lines -join ' / ') good: $($good.Lines -join ' / ')"
+}
 # FAILS WHEN: run.ps1 accepts an input mode other than sdl or dry (the removed window-message mode)
 T 'clicks_mode_post_rejected' {
   $ErrorActionPreference = 'Continue'

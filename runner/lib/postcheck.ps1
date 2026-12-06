@@ -47,6 +47,8 @@ function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes
   if ($Touched) { $fail = $true; $lines += 'FAIL input_touched_user: the test client was the foreground window while input was injected' }
   if (-not $Done) { $fail = $true; $lines += "FAIL runner_done: bot did not signal the end (codes read: $NCodes)" }
   $log = Join-Path $Out 'nwclientLog1.txt'
+  $botFail = @(if (Test-Path -LiteralPath $log) { [IO.File]::ReadAllLines($log) | Where-Object { ($_ -replace '^\[[^\]]*\] ?', '') -match '^\S+ FAIL \S' } })
+  if ($botFail) { $fail = $true; $lines += "FAIL bot_checks: $($botFail.Count) FAIL line(s) of the bot in the client log" }
   if (Test-Path -LiteralPath $log) { Add-Content -LiteralPath $log ($lines | ForEach-Object { "[runner $(Get-Date -Format 'HH:mm:ss')] $_" }) }
   @{ Fail = $fail; Lines = $lines }
 }
