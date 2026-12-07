@@ -10,7 +10,10 @@ $script:fails = 0
 # a test body returns $true or a failure message
 function T([string]$Name, [scriptblock]$Body) {
   try { $r = @(& $Body)[-1] } catch { $r = "threw: $_" }
-  if ($r -eq $true) { "PASS $Name" } else { "FAIL $Name : $r"; $script:fails++ }
+  if ($r -eq $true) { "PASS $Name" } else {
+    "FAIL $Name : $r"; $script:fails++
+    if ($env:GITHUB_ACTIONS) { "::error title=$Name::$((("$r") -replace "s+", " "))" }   # readable without the job log
+  }
 }
 # '(cond) -or "msg"' is always $true in PowerShell: a body ends with '(cond) | Test-Ok "msg"' instead
 function Test-Ok([string]$Msg) { process { if ($_) { $true } else { $Msg } } }
