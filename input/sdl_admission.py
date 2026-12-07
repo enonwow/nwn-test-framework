@@ -6,7 +6,7 @@ Policy file (absolute path in NWNTF_INPUT_POLICY_FILE), JSON with exactly these 
   Read as UTF-8 with or without BOM.
 Independent of the caller, the clone's nwntf.json (tools/config.py) decides: the real process command
 line must hold `-userdirectory <dir>` with <dir> under profiles_dir and equal to the policy's user_dir,
-and the exe sha256 must be in qualified_exe_sha256 (or NWNTF_QUALIFY_RUN=1, the one-run qualify path).
+followed by `+TestNewModule <module>` or `+connect <address> [+password <pw>]` and nothing else, and the exe sha256 must be in qualified_exe_sha256 (or NWNTF_QUALIFY_RUN=1, the one-run qualify path).
 Journal: <profile>/.nwntf-input-journal.json; it refuses a duplicate request id and blocks
 every request after an interrupted one whose outcome is unknown.
 """
@@ -43,6 +43,16 @@ def admit_journal(previous, identity, request_id):
     return []
 
 
+def runner_arguments(args):
+    """True for the two command lines runner/run.ps1 starts: -userdirectory <dir> and then +TestNewModule <module>
+    (single player) or +connect <host:port> [+password <pw>] (server mode). Anything else is not the runner's client."""
+    if len(args) < 4 or args[0].lower() != '-userdirectory':
+        return False
+    rest = [a.lower() if i % 2 == 0 else a for i, a in enumerate(args[2:])]
+    return (len(rest) == 2 and rest[0] == '+testnewmodule') or (
+        rest[0] == '+connect' and (len(rest) == 2 or (len(rest) == 4 and rest[2] == '+password')))
+
+
 def admit_identity(snap, sha, policy_user_dir):
     """Checks the REAL process against nwntf.json, so a caller cannot point the injector at another nwmain."""
     import psutil
@@ -57,6 +67,8 @@ def admit_identity(snap, sha, policy_user_dir):
         raise ValueError('virtual_sdl_not_a_framework_profile')
     if not os.path.samefile(dirs[0], policy_user_dir):
         raise ValueError('virtual_sdl_profile_not_admitted')
+    if not runner_arguments(args[1:]):
+        raise ValueError('virtual_sdl_unexpected_arguments')
     if sha not in cfg['qualified_exe_sha256'] and os.environ.get(QUALIFY_ENV) != '1':
         raise ValueError('virtual_sdl_unqualified_executable')
 

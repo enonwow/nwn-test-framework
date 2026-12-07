@@ -30,6 +30,7 @@ It is the preferred way to run a test; the command lines stay as the contract un
 | Runner | `runner/run.ps1` | The only component that starts and stops the game client. Puts the client in a kill-on-close job (it dies with the runner), places the window, reads pixel codes, calls Capture and the Input Injector, copies logs, exits 0 (done signalled, every shot has a frame) or 1. |
 | Capture | `runner/lib/signal.ps1`, `runner/lib/win32.ps1` | PrintWindow of the client area: `sig_<code>.png`, bursts, periodic frames, film via ffmpeg. No input APIs. |
 | Input Injector | `input/` (`sdl_input.py`, `own_child.py`, `own_virtual_sdl.py`, `sdl_*.py`) | The only component that touches game input: SDL events into the queue of the runner's own client, after identity, policy, monitor, size and exe-hash guards; it reads `nwntf.json` itself and admits only a client whose real command line has `-userdirectory` under `profiles_dir` and whose exe sha256 is qualified. Called once per bot request (or `-SdlPlan` step) with the JSON batches of that request on stdin; answers one JSON line per batch. |
+| Server mode | `runner/lib/server.ps1`, the `server` block | `run.ps1 -Server`: status / start (wait for `ready_regex`) / deploy the test copy as `module_name`, `+connect <address>`, join, then the usual run; stops only a server this run started. Saves the slice of each server log written during the run as `nwserverLog<i>.txt` (1 = the bot log) and the command outputs as `server_<what>.log`. |
 | Results | `tools/result_from_log.py`, `runner/lib/postcheck.ps1` | `result.txt` and `RESULT PASS\|FAIL` from the bot lines; runner postcheck lines `POSTCHECK`, `FAIL runner_done`, `FAIL input_touched_user`. |
 | Checks | `tools/log_errors.py`, `tools/shots_check.py`, `tools/click_marks.py` | Engine and script errors in logs; every shot line has its frame; click points drawn on shots. |
 
@@ -37,8 +38,14 @@ Gates for the repository itself: `tools/size_check.py`, `tools/secret_scan.py`, 
 
 ## Limits
 
-- The client loads the module single-player with `+TestNewModule`: a module that needs NWNX, a database or a
-  server (persistent world) will not load or will not run its server scripts.
+- Without `-Server` the client loads the module single-player with `+TestNewModule`. A module that needs NWNX, a
+  database or a persistent-world server runs under `-Server` ([skills/nwn-test-server](../skills/nwn-test-server/SKILL.md)):
+  the user's own server (WSL, Docker, a VM) described by the `server` block of `nwntf.json`, which the framework starts,
+  stops and reads but never installs or configures. That mode needs a server the client can reach over UDP, a profile
+  that may connect (player name, and the user's CD key file when the game is not started by Steam), the server's
+  `database` folder readable from Windows for input requests, and a way past the character list.
+- Server mode is proven on a WSL 2 server, plain and with NWNX and MySQL, at UI scale 1.0: one plain SDL click pressed
+  Play without focus. A profile without the CD key file stops at "Could not translate address". Other scales are untested.
 - Every run starts with empty `database/`, `localvault/`, `servervault/`, `saves/`, `currentgame/`, `temp/`, `tempclient/`
   and `dmvault/` in its profile: a module cannot keep campaign data or characters from one run to the next (no
   persistence tests across runs). Kept: `settings.tml`, `nwn.ini`, `nwnplayer.ini`, `cryptographic_secret`, caches and

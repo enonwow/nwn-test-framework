@@ -11,6 +11,7 @@ function Get-FrameName([string]$Kind, $A, $B, $C) {
     'click_before' { "click_${A}_${B}_before.png" }
     'step_before' { "${A}_${B}_${C}_before.png" }
     'step_after' { "${A}_${B}_${C}_after.png" }
+    'join' { "join_${A}_$B.png" }
     default { throw "unknown frame kind: $Kind" }
   }
 }

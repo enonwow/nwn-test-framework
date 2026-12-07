@@ -100,11 +100,13 @@ def build_test_module(module: str, bots: list[str], entry: str, name: str) -> st
 
 @server.tool()
 def run_start(name: str, mod: str, clicks: Literal['', 'dry', 'sdl'] = '', scale: str = '1.0', timeout: int = 300,
-              profile: str = 'mcp', extra_args: list[str] = []) -> str:
+              profile: str = 'mcp', server: bool = False, extra_args: list[str] = []) -> str:
     """Start one game run in the background and return at once; poll run_status(name) until it is finished.
     name: run name (its folder under runs_dir is emptied first; not 'mods' or 'qualify').
     mod: absolute path of the test .mod from build_test_module.
     clicks: '' (bot steps by script only), 'dry' or 'sdl' (real input into the client's own event queue).
+    server: True = join the server of nwntf.json's "server" block (NWNX, database, persistent world) instead of
+    loading the module single player; the runner starts it when it is down (mod deployed first) and stops only that.
     extra_args: further runner/run.ps1 parameters, e.g. ['-Hak', 'a.hak', '-Width', '1920']."""
     runs = _runs()
     log = runs / f'{_run_name(name)}.runner.log'
@@ -113,7 +115,8 @@ def run_start(name: str, mod: str, clicks: Literal['', 'dry', 'sdl'] = '', scale
         return f'RUN BUSY {name}: still running (see run_status)'
     cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'runner' / 'run.ps1'),
            '-Profile', _name(profile, 'profile'), '-Module', Path(mod).stem, '-Mod', mod, '-Out', str(runs / name),
-           '-Scale', scale, '-Timeout', str(timeout), *(['-Clicks', clicks] if clicks else []), *extra_args]
+           '-Scale', scale, '-Timeout', str(timeout), *(['-Clicks', clicks] if clicks else []),
+           *(['-Server'] if server else []), *extra_args]
     runs.mkdir(parents=True, exist_ok=True)
     out = open(log, 'w', encoding='utf-8')
     proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ROOT,
@@ -130,7 +133,7 @@ def run_start(name: str, mod: str, clicks: Literal['', 'dry', 'sdl'] = '', scale
 @server.tool()
 def run_status(name: str, prefix: str = 'STLOG') -> str:
     """State of a run. While it runs: the last runner lines. When finished: the runner output and exit code,
-    the bot result (PASS/FAIL lines of the bot's log prefix), engine and script errors of every log, the frame
+    the bot result (PASS/FAIL lines of the bot's log prefix), engine, script and server errors of every log, the frame
     list and one line VERDICT PASS|FAIL. PASS needs all three: runner exit 0, RESULT PASS, no LOGERR FAIL."""
     runs = _runs()
     log = runs / f'{_name(name)}.runner.log'
@@ -141,8 +144,10 @@ def run_status(name: str, prefix: str = 'STLOG') -> str:
     if not done:
         return 'RUN RUNNING\n' + '\n'.join(lines[-6:])
     out = runs / name
-    client = out / 'nwclientLog1.txt'
-    result = _cli(ROOT / 'tools' / 'result_from_log.py', client, '--prefix', prefix)
+    bot_log = out / 'nwserverLog1.txt'   # server mode: the bot writes into the server log (runner/run.ps1 -Server)
+    if not bot_log.is_file():
+        bot_log = out / 'nwclientLog1.txt'
+    result = _cli(ROOT / 'tools' / 'result_from_log.py', bot_log, '--prefix', prefix)
     errors = [_cli(ROOT / 'tools' / 'log_errors.py', f, '--prefix', prefix) for f in sorted(out.glob('nw*Log*.txt'))]
     ok = done[-1] == EXIT_LINE + '0' and 'RESULT PASS' in result and errors and all(e.endswith('exit 0') for e in errors)
     return '\n'.join(['RUN FINISHED', *lines[-25:], result, *errors, 'frames: ' + ', '.join(_frames(name)),

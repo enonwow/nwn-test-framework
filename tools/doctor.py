@@ -4,12 +4,14 @@ Usage: python tools/doctor.py [--config <nwntf.json>]
 Items: config, game exe, exe qualified for input injection, script compiler, Python, Pillow, psutil,
 `python` on PATH with psutil and Pillow, Windows PowerShell 5.1, ffmpeg (film only), test monitor
 (WARN: primary display, display scale not 100%, smaller than 1280x960).
+With a "server" block: server.<key> lines (commands found, folders and files there, logs readable).
 Output: one "DOCTOR PASS|FAIL|WARN <item>: <detail>" line per item, then
 "DOCTOR PASS|FAIL pass=<n> warn=<n> fail=<n>". WARN does not fail the check.
 Exit code: 0 = no FAIL, 1 = at least one FAIL, 2 = usage error.
 """
 import importlib.util
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -144,6 +146,36 @@ def items(config_path=None):
     out.append(('PASS', 'ffmpeg', ff) if ff else ('WARN', 'ffmpeg', 'not on PATH (needed only for film)'))
     if cfg:
         out += [(verdict, 'test_monitor', detail) for verdict, detail in check_monitor(cfg['test_monitor'])]
+    if cfg and 'server' in cfg:
+        out += check_server(cfg['server'])
+    return out
+
+
+def check_server(srv):
+    """[(verdict, item, detail)] for the "server" block: commands resolvable, folders and files there, logs readable.
+    Runs none of the commands (doctor is read only)."""
+    out = []
+    for key in ('host_command', 'status', 'start', 'stop', 'deploy'):
+        if key in srv:
+            words = shlex.split(srv[key], posix=False)
+            first = words[0].strip('"') if words else ''
+            ok = bool(first) and (Path(first).is_file() or shutil.which(first))
+            out.append(('PASS' if ok else 'FAIL', f'server.{key}', f'{first} {"found" if ok else "not found"}'))
+    for key in ('module_dir', 'database_dir'):
+        if key in srv:
+            ok = Path(srv[key]).is_dir()
+            out.append(('PASS' if ok else 'FAIL', f'server.{key}', f'{srv[key]}{"" if ok else " is not a folder"}'))
+    for key in ('character', 'cdkey'):
+        if key in srv:
+            ok = Path(srv[key]).is_file()
+            out.append(('PASS' if ok else 'FAIL', f'server.{key}', f'{srv[key]}{"" if ok else " not found"}'))
+    for log in srv['logs']:
+        try:
+            with open(log, 'rb') as f:
+                f.read(1)
+            out.append(('PASS', 'server.logs', f'{log} readable'))
+        except OSError as exc:   # a log the server makes at its first start
+            out.append(('WARN', 'server.logs', f'{log} not readable now ({exc.__class__.__name__}); fine before the first start'))
     return out
 
 

@@ -9,12 +9,12 @@ function Save-ClientLogs([string]$P, [string]$Out) {
 }
 
 # every shot line of the bot needs its own code and a sig_<code>.png frame. Returns @{ Verdict = PASS|FAIL|SKIP; Line }
-function Test-ShotLines([string]$Out, [string]$Pattern) {
+function Test-ShotLines([string]$Out, [string]$Pattern, [string]$BotLog = 'nwclientLog1.txt') {
   if (-not $Pattern) { $Pattern = $DefaultShotPattern }
   $rx = New-Object regex ($Pattern -replace '\(\?P<', '(?<')
-  $log = Join-Path $Out 'nwclientLog1.txt'
-  if (-not (Test-Path -LiteralPath $log)) { $log = @(Get-ChildItem -LiteralPath $Out -Recurse -Filter nwclientLog1.txt -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { $_.FullName })[0] }
-  if (-not $log) { return @{ Verdict = 'SKIP'; Line = "POSTCHECK SKIP missing_shots: no nwclientLog1.txt under $Out" } }
+  $log = Join-Path $Out $BotLog
+  if (-not (Test-Path -LiteralPath $log)) { $log = @(Get-ChildItem -LiteralPath $Out -Recurse -Filter $BotLog -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { $_.FullName })[0] }
+  if (-not $log) { return @{ Verdict = 'SKIP'; Line = "POSTCHECK SKIP missing_shots: no $BotLog under $Out" } }
   $shots = @()
   foreach ($ln in [IO.File]::ReadAllLines($log)) {
     $msg = $ln -replace '^\[[^\]]*\] ?', ''
@@ -40,19 +40,21 @@ function Test-ShotLines([string]$Out, [string]$Pattern) {
   @{ Verdict = 'PASS'; Line = "POSTCHECK PASS missing_shots: $($shots.Count) shots, every one with its own code and frame" }
 }
 
-# result lines (also appended to <Out>/nwclientLog1.txt with a [runner hh:mm:ss] prefix); returns @{ Fail; Lines }
+# result lines (also appended to the bot log <Out>/<BotLog> with a [runner hh:mm:ss] prefix); returns @{ Fail; Lines }
 # InputFailed / InputSkipped: sdl batches or bot requests that failed or were skipped (-Clicks dry sends none: 0, 0)
+# BotLog: the log with the bot's lines, nwclientLog1.txt; in server mode the server log slice nwserverLog1.txt
 function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes, [bool]$Touched,
-  [int]$InputFailed = 0, [int]$InputSkipped = 0, [string]$ClientExit = '') {
-  $r = Test-ShotLines $Out $Pattern
+  [int]$InputFailed = 0, [int]$InputSkipped = 0, [string]$ClientExit = '', [string]$ServerFail = '', [string]$BotLog = 'nwclientLog1.txt') {
+  $r = Test-ShotLines $Out $Pattern $BotLog
   $lines = @($r.Line); $fail = $r.Verdict -eq 'FAIL'
   if ($Touched) { $fail = $true; $lines += 'FAIL input_touched_user: the test client was the foreground window while input was injected' }
   if ($InputFailed -or $InputSkipped) { $fail = $true; $lines += "FAIL input_refused: $InputFailed failed, $InputSkipped skipped" }
   if ($ClientExit) { $fail = $true; $lines += "FAIL client_exited: $ClientExit" }
+  if ($ServerFail) { $fail = $true; $lines += "FAIL server: $ServerFail" }
   if (-not $Done) { $fail = $true; $lines += "FAIL runner_done: bot did not signal the end (codes read: $NCodes)" }
-  $log = Join-Path $Out 'nwclientLog1.txt'
+  $log = Join-Path $Out $BotLog
   $botFail = @(if (Test-Path -LiteralPath $log) { [IO.File]::ReadAllLines($log) | Where-Object { ($_ -replace '^\[[^\]]*\] ?', '') -match '^\S+ FAIL \S' } })
-  if ($botFail) { $fail = $true; $lines += "FAIL bot_checks: $($botFail.Count) FAIL line(s) of the bot in the client log" }
+  if ($botFail) { $fail = $true; $lines += "FAIL bot_checks: $($botFail.Count) FAIL line(s) of the bot in $BotLog" }
   if (Test-Path -LiteralPath $log) { Add-Content -LiteralPath $log ($lines | ForEach-Object { "[runner $(Get-Date -Format 'HH:mm:ss')] $_" }) }
   @{ Fail = $fail; Lines = $lines }
 }

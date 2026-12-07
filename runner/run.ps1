@@ -4,7 +4,10 @@ Runs one in-game test: an own NWN client on an isolated profile, the bot's pixel
 .DESCRIPTION
 powershell -File runner/run.ps1 -Profile <name> -Module <name> -Mod <file.mod> [-Hak a.hak,b.hak]
   [-LinkHak name,..] [-Tlk name,..] [-Language en] [-Out <dir>] [-Scale 1.3] [-Width 1280 -Height 960] [-X px -Y px]
-  [-Timeout 300] [-Clicks dry|sdl] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15]]
+  [-Timeout 300] [-Clicks dry|sdl] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15]] [-Server]
+-Server: the client joins the server of nwntf.json's "server" block (+connect) instead of loading -Mod itself; the
+  runner starts it when it is not up (deploys -Mod first), joins without OS focus, reads the bot lines from the server
+  log slice nwserverLog1.txt and stops only a server it started (skills/nwn-test-server).
 Settings come from nwntf.json in the repo root (check with: python tools/doctor.py). A relative -Profile is a name
 under profiles_dir; -Out defaults to runs_dir\<module>_<profile>_ui<scale>_<w>x<h>. -X/-Y default to the test monitor's work area + 20.
 -Timeout also bounds the wait for the first code when given (default: stop after 120 s without one). NWNTF_PYTHON = interpreter.
@@ -23,12 +26,12 @@ param(
   [string[]]$Hak = @(), [string[]]$LinkHak = @(), [string[]]$Tlk = @(), [string]$Language = '',
   [string]$Out = '', [string]$Scale = '1.0', [int]$Width = 1280, [int]$Height = 960, [int]$X = [int]::MinValue, [int]$Y = [int]::MinValue,
   [int]$Timeout = 300, [int]$Frames = 40, [int]$Record = 10, [int]$Every = 15,
-  [ValidateSet('', 'dry', 'sdl')][string]$Clicks = '', [string]$SdlPlan = '', [string]$ShotPattern = '', [switch]$Diag
+  [ValidateSet('', 'dry', 'sdl')][string]$Clicks = '', [string]$SdlPlan = '', [string]$ShotPattern = '', [switch]$Diag, [switch]$Server
 )
 $ErrorActionPreference = 'Stop'
 # powershell -File passes "a,b" as one string
 $Hak = @($Hak -split ',' | Where-Object { $_ }); $LinkHak = @($LinkHak -split ',' | Where-Object { $_ }); $Tlk = @($Tlk -split ',' | Where-Object { $_ })
-foreach ($lib in 'win32', 'profile', 'signal', 'clicks', 'postcheck') { . (Join-Path $PSScriptRoot "lib\$lib.ps1") }
+foreach ($lib in 'win32', 'profile', 'signal', 'clicks', 'postcheck', 'server') { . (Join-Path $PSScriptRoot "lib\$lib.ps1") }
 # the module name goes into the client's command line and the SDL identity record unquoted: one plain word
 if ($Module -notmatch '^[\w.-]+$' -or $Module.Contains('..')) { throw "-Module is a plain module name (letters, digits, _ . -; no spaces, paths or '..'): $Module" }
 if ($Scale -notmatch '^\d(\.\d+)?$') { throw "-Scale is a number like 1.0 or 1.3 (dot, not comma): $Scale" }
@@ -37,7 +40,9 @@ $cfg = Read-NwntfConfig (Join-Path $repo 'nwntf.json')
 $exe = Get-GameExe $cfg
 $sha = Get-Sha256 $exe
 "game exe sha256 $sha"
-if ($Clicks -eq 'sdl' -and -not (Test-QualifiedExe $sha $cfg) -and $env:NWNTF_QUALIFY_RUN -ne '1') { throw "input injection refused: game exe sha256 $sha is not in qualified_exe_sha256 of nwntf.json (qualify this build with: python tools/qualify.py)" }
+$inject = $Clicks -eq 'sdl' -or $Server   # server mode presses Play through the injector
+if ($Server) { $srv = Get-ServerConfig $cfg $repo }
+if ($inject -and -not (Test-QualifiedExe $sha $cfg) -and $env:NWNTF_QUALIFY_RUN -ne '1') { throw "input injection refused: game exe sha256 $sha is not in qualified_exe_sha256 of nwntf.json (qualify this build with: python tools/qualify.py)" }
 $mon = Get-TestMonitor $cfg.test_monitor
 if ($X -eq [int]::MinValue) { $X = $mon.WorkingArea.X + 20 }
 if ($Y -eq [int]::MinValue) { $Y = $mon.WorkingArea.Y + 20 }
@@ -57,9 +62,11 @@ $one = Initialize-Profile $P (Join-Path $PSScriptRoot 'profile-template') $Width
 Add-ProfileContent $P $Module $Mod $Hak $LinkHak $Tlk $cfg.nwn_home
 New-Item -ItemType Directory -Force $Out | Out-Null
 Remove-Item "$Out\*" -Recurse -Force -ErrorAction SilentlyContinue
-$cdb = Initialize-ClickDb $P $Clicks $Out
-$sdlN = 0; $sdlFail = 0; $sdlSkip = 0; $inputTouched = $false; $sdlParked = $false; $clientExit = ''; $proc = $null
-if ($Clicks -eq 'sdl') {   # everything that can throw comes before the client starts
+if ($Server) { Set-ServerPlayer $srv $P }   # player name and test character
+if (-not $Server) { $cdb = Initialize-ClickDb "$P\database" $Clicks $Out } elseif ($srv.database_dir) { $cdb = Initialize-ClickDb $srv.database_dir $Clicks $Out -Shared }
+elseif ($Clicks) { throw 'server mode with -Clicks needs server.database_dir (where the server keeps campaign databases)' }
+$sdlN = 0; $sdlFail = 0; $sdlSkip = 0; $inputTouched = $false; $sdlParked = $false; $clientExit = ''; $serverFail = ''; $proc = $null; $sv = $null
+if ($inject) {   # everything that can throw comes before the client starts
   $plan = if ($SdlPlan) { Get-Content $SdlPlan -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
   $sdlPol = Join-Path $Out 'sdl_policy.json'
   $pol = @{ version = 1; user_dir = $P; executable_sha256 = $sha; monitor = $mon.DeviceName; enabled = $true }
@@ -73,7 +80,14 @@ $fg0 = [HW]::GetForegroundWindow()
 $done = $false; $last = 0; $nCodes = 0; $clast = 0
 $firstLimit = if ($PSBoundParameters.ContainsKey('Timeout')) { $Timeout } else { 120 }   # an explicit -Timeout also waits for the first code
 try {   # the client starts inside the try: any later throw ends in the finally that closes it
-  $proc = Get-Process -Id ([HW]::StartNoActivate($exe, "-userdirectory `"$P`" +TestNewModule $Module", (Split-Path -Parent $exe)))
+  $clientArgs = @('-userdirectory', $P, '+TestNewModule', $Module)
+  if ($Server) {
+    $sv = Start-NwntfServer $srv $Mod $Out; $sv.Lines
+    if ($sv.Fail) { $serverFail = $sv.Fail; throw "server: $serverFail" }
+    $addr = Get-ServerAddress $srv $Out; "server address $addr"
+    $clientArgs = @('-userdirectory', $P, '+connect', $addr) + @(if ($srv.password) { '+password', $srv.password })
+  }
+  $proc = Get-Process -Id ([HW]::StartNoActivate($exe, (($clientArgs | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '), (Split-Path -Parent $exe)))
   "pid $($proc.Id)"
   $t0 = Get-Date
   $sdlStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()   # after the start: the injector checks start <= this <= start + 30 s
@@ -88,6 +102,11 @@ try {   # the client starts inside the try: any later throw ends in the finally 
   for ($i = 0; $i -lt 15; $i++) {
     if ([HW]::FgPid() -eq [uint32]$proc.Id) { "foreground: the client took it at start; handed back to $fg0 ok=$([HW]::HandBack($fg0))"; break }   # scan-ok: one hand-back after client start
     Start-Sleep -Milliseconds 200
+  }
+  if ($Server) {
+    $j = Invoke-ServerJoin $sv.Marks[0] $firstLimit $Scale; $j.Lines
+    if (-not $j.Ok) { $serverFail = 'the client did not enter the module (join)'; throw $serverFail }
+    $t0 = Get-Date   # the run's limits count from the entry
   }
   $cnext = 0; $nextPeriodic = 20
   while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt $Timeout) {
@@ -111,10 +130,11 @@ try {   # the client starts inside the try: any later throw ends in the finally 
   }
   Restore-UiScale $P $one
   Save-ClientLogs $P $Out
+  if ($sv) { Save-ServerLogs $sv.Marks $Out; Stop-NwntfServer $srv $sv $Out }
   Remove-HakCopies $P $Hak
-  $res = Get-RunResult $Out $ShotPattern $done $nCodes $inputTouched $sdlFail $sdlSkip $clientExit
+  $res = Get-RunResult $Out $ShotPattern $done $nCodes $inputTouched $sdlFail $sdlSkip $clientExit $serverFail $(if ($Server) { 'nwserverLog1.txt' } else { 'nwclientLog1.txt' })
   $res.Lines
-  if ($Clicks -eq 'sdl') { "sdl: $sdlN batches, $sdlFail failed, $sdlSkip skipped"; Remove-Item $sdlPol, "$P\.nwntf-input-journal.json" -Force -ErrorAction SilentlyContinue; $env:NWNTF_INPUT_POLICY_FILE = $null }
+  if ($inject) { "sdl: $sdlN batches, $sdlFail failed, $sdlSkip skipped"; Remove-Item $sdlPol, "$P\.nwntf-input-journal.json" -Force -ErrorAction SilentlyContinue; $env:NWNTF_INPUT_POLICY_FILE = $null }
   Unlock-Profile $lock
   "out $Out"
 }

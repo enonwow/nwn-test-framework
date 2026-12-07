@@ -41,11 +41,12 @@ Fix every FAIL before a run. Do not edit `nwntf.json` keys the user owns (game p
 
 | The request | Go to |
 |---|---|
-| "does the module load", "smoke test", "check my scripts run", first test of a module | `nwn-test-smoke` |
-| "screenshot the window", "check the NUI", "does it look right at UI scale 1.3" | `nwn-test-window` |
+| "does the module load", "smoke test", "check my scripts run", a first test | `nwn-test-smoke` |
+| "screenshot the window", "check the NUI", "UI scale 1.3" | `nwn-test-window` |
 | "click the button", "type into the field", "drag", "hover tooltip", real input | `nwn-test-input` |
-| "review the shots", "find UI defects" | `nwn-test-review` |
-| A run failed, no shots, no window, odd log line | [troubleshooting](references/troubleshooting.md) |
+| "review the shots", "UI defects" | `nwn-test-review` |
+| Needs NWNX, a DB or a server | `nwn-test-server` |
+| A run failed, no shots, odd log line | [troubleshooting](references/troubleshooting.md) |
 
 Always start a new module with a smoke test; window and input tests build on a bot that already reaches PASS.
 

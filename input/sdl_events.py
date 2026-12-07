@@ -4,6 +4,10 @@ import struct
 EVENT_SIZE = 56
 SDL_KEYDOWN, SDL_KEYUP, SDL_TEXTINPUT = 0x300, 0x301, 0x303
 SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL = 0x400, 0x401, 0x402, 0x403
+SDL_WINDOWEVENT = 0x200
+# action 'window': SDL_WINDOWEVENT_SHOWN, EXPOSED, ENTER, FOCUS_GAINED for the client's own window, queued only (the
+# OS focus and SDL's own focus state stay as they are); some screens (a server's character list) act on them
+WINDOW_EVENTS = (1, 3, 10, 12)
 
 # name -> (SDL_Scancode, SDL_Keycode). Scancodes from SDL_scancode.h (USB HID usage ids):
 # A..Z=4..29, 1..9=30..38, 0=39, Return=40, Escape=41, Backspace=42, Tab=43, Space=44,
@@ -28,7 +32,7 @@ def plan(p, size):
         return x, y
     start = point(p['x'], p['y'])
     action = p['action']
-    if action not in ('move', 'click', 'drag', 'wheel', 'text', 'key'):
+    if action not in ('move', 'click', 'drag', 'wheel', 'text', 'key', 'window'):
         raise ValueError('virtual_sdl_unknown_action')
     if action != 'drag' and any(k in p for k in ('to_x', 'to_y', 'steps')):
         raise ValueError('virtual_sdl_unexpected_drag_fields')
@@ -95,4 +99,6 @@ def extra_events(p, window):
         return result
     if p['action'] == 'key':
         return [key_event(window, p['key'], True), key_event(window, p['key'], False)]
+    if p['action'] == 'window':
+        return [struct.pack('<IIIBBBBii', SDL_WINDOWEVENT, 0, window, e, 0, 0, 0, 0, 0).ljust(EVENT_SIZE, bytes(1)) for e in WINDOW_EVENTS]
     return []

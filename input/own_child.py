@@ -5,7 +5,7 @@ Usage: python own_child.py < request.json     (one JSON request on stdin, at mos
 Request: {"mode": "inspect" | "virtual_sdl", "record": {pid, parentPid, executable, args,
   startedUnixMs, userDir}, optional expected_user_dir / expected_created_at_ns / expected_hwnd /
   expected_monitor; virtual_sdl: request_id, expected_client_size, action (move click drag wheel
-  text key), x, y, to_x/to_y/steps, wheel_x/wheel_y, text, key}.
+  text key window), x, y, to_x/to_y/steps, wheel_x/wheel_y, text, key}.
 virtual_sdl also needs NWNTF_INPUT_POLICY_FILE and checks the real process against nwntf.json
 (profiles_dir, qualified_exe_sha256; see sdl_admission.py).
 Output: one JSON line {"ok": true, "result": ...} or {"ok": false, "error", "submitted", "receipt"};

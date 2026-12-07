@@ -2,7 +2,7 @@
 # Prints PASS|FAIL <name> per test; exit 1 on any FAIL.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-foreach ($lib in 'win32', 'profile', 'signal', 'clicks', 'postcheck') { . (Join-Path $root "runner\lib\$lib.ps1") }
+foreach ($lib in 'win32', 'profile', 'signal', 'clicks', 'postcheck', 'server') { . (Join-Path $root "runner\lib\$lib.ps1") }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('nwntf-runner-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $tmp | Out-Null
 $script:fails = 0
@@ -90,7 +90,8 @@ T 'pixel_lenient_no_code' {
 T 'frame_names' {
   $want = @{ 'sig_5.png' = @('sig', 5); 'sig_101.png' = @('sig', 101); 'burst_3.png' = @('burst', 3); 'periodic_40.png' = @('periodic', 40)
     'click_7_ok.png' = @('click', 7, 'ok'); 'click_7_ok_before.png' = @('click_before', 7, 'ok')
-    'sig_2_1_x_before.png' = @('step_before', 'sig_2', 1, 'x'); 'sig_2_1_x_after.png' = @('step_after', 'sig_2', 1, 'x') }
+    'sig_2_1_x_before.png' = @('step_before', 'sig_2', 1, 'x'); 'sig_2_1_x_after.png' = @('step_after', 'sig_2', 1, 'x')
+    'join_3_window.png' = @('join', 3, 'window') }
   foreach ($k in $want.Keys) { $a = $want[$k]; $got = Get-FrameName $a[0] $a[1] $a[2] $a[3]; if ($got -ne $k) { return "$($a -join ' ') gave $got, want $k" } }
   $true
 }
@@ -158,7 +159,7 @@ try:
 except Exception as e:   # shown in the FAIL line
     print(json.dumps({'ok': False, 'error': repr(e)}))
 '@
-  $P = Join-Path $tmp 'idprof'; $Module = 'm'; $exe = 'x.exe'; $sdlStart = 1; $sdlChild = $child
+  $P = Join-Path $tmp 'idprof'; $clientArgs = @('-userdirectory', $P, '+connect', 'h:1'); $exe = 'x.exe'; $sdlStart = 1; $sdlChild = $child
   $proc = [pscustomobject]@{ Id = 7 }; $c = [pscustomobject]@{ R = 10; B = 10 }; $script:sdlN = 0; $script:sdlFail = 0
   $log = @(Send-SdlBatch @(@('click', 1, 2, @{}), @('key', 1, 2, @{ key = 'End' }), @('text', 1, 2, @{ text = 'ab' }))) -join ' / '
   ($script:sdlFail -eq 0) | Test-Ok "fail=$script:sdlFail log: $log"
@@ -268,6 +269,7 @@ T 'no_user_input_apis' {
   $hits = @(Get-ChildItem (Join-Path $root 'runner') -Recurse -Filter *.ps1 | Select-String -Pattern $api | Where-Object { $_.Line -notmatch 'scan-ok: one hand-back after client start' })
   ($hits.Count -eq 0) | Test-Ok (($hits | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
 }
+. (Join-Path $PSScriptRoot 'server_tests.ps1')   # server mode (runner/lib/server.ps1), same T / $tmp
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($script:fails) { "FAIL: $script:fails test(s)"; exit 1 }

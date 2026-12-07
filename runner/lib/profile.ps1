@@ -107,7 +107,11 @@ function Set-ProfileEntry([string]$Src, [string]$Dest, [switch]$Link) {
 function Add-ProfileContent([string]$P, [string]$Module, [string]$Mod, [string[]]$Hak, [string[]]$LinkHak, [string[]]$Tlk, [string]$NwnHome) {
   Set-ProfileEntry $Mod "$P\modules\$Module.mod"
   foreach ($h in $Hak) { Set-ProfileEntry $h (Join-Path "$P\hak" (Split-Path $h -Leaf)) }
-  foreach ($h in $LinkHak) { Set-ProfileEntry (Join-Path $NwnHome "hak\$h.hak") "$P\hak\$h.hak" -Link }
+  foreach ($h in $LinkHak) {
+    Set-ProfileEntry (Join-Path $NwnHome "hak\$h.hak") "$P\hak\$h.hak" -Link
+    # a server names a HAK by its resref (16 characters at most): a longer name is looked up cut
+    if ($h.Length -gt 16) { Set-ProfileEntry (Join-Path $NwnHome "hak\$h.hak") "$P\hak\$($h.Substring(0, 16)).hak" -Link }
+  }
   foreach ($t in $Tlk) { Set-ProfileEntry (Join-Path $NwnHome "tlk\$t.tlk") "$P\tlk\$t.tlk" -Link }
   Remove-Item "$P\logs\*" -Force -ErrorAction SilentlyContinue
 }

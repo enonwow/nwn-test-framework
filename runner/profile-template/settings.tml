@@ -2,9 +2,14 @@
 	[game.auto-pause]
 		[game.auto-pause.on-focus-loss]
 			enabled = false
+	[game.character-generation]
+		show-pregenerated = false
 	[game.language]
 		codepage = ""
 		override = ""
+[client]
+	[client.identity]
+		name = "nwntf"
 [graphics]
 	[graphics.window]
 		mode = "windowed"

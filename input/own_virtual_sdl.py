@@ -35,9 +35,9 @@ def dispatch_virtual(p, snap, revalidate, remote_factory=RemoteSdl, sleep=time.s
 
         def send(kind, point, down=False):
             send_buffer(event(kind, window, *point, down))
-        if action in ('text', 'key'):
+        if action in ('text', 'key', 'window'):
             for buffer in extra_events(p, window): send_buffer(buffer); sleep(.1)
-        else:
+        if action not in ('text', 'key'):   # 'window' ends with a move to x, y
             send('move', points[0]); sleep(.05)
         if action == 'wheel':
             for buffer in extra_events(p, window): send_buffer(buffer); sleep(.05)

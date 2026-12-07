@@ -67,6 +67,26 @@ class Config(TmpCase):
         exe.write_bytes(b'abc')
         self.assertEqual(config.exe_sha256(exe), hashlib.sha256(b'abc').hexdigest())
 
+    # FAILS WHEN: a broken "server" block (runner/run.ps1 -Server) loads without an error naming the key, or a valid
+    # one (with or without the optional keys) is refused
+    def test_server_block(self):
+        srv = {'address': '127.0.0.1:5121', 'logs': ['C:/srv/logs.0/nwserverLog1.txt']}
+        full = dict(srv, host_command='hostname', status='st', start='go', stop='halt', ready_regex='Module loaded',
+                    ready_timeout=600, module_dir='C:/srv/modules', module_name='test_mod', database_dir='C:/srv/database',
+                    password='', character='C:/pc.bic', player_name='bot_1')
+        for good in (srv, full, dict(srv, deploy='copy {mod} x')):
+            self.assertIn('server', config.load(self.write(dict(GOOD, server=good))))
+        bad = {'address': dict(srv, address='127.0.0.1'), 'logs': dict(srv, logs=[]), 'colour': dict(srv, colour='x'),
+               'ready_regex': dict(srv, start='go'), 'ready_timeout': dict(srv, ready_timeout='9'),
+               'module_dir': dict(srv, module_dir='C:/m'), 'module_name': dict(srv, module_dir='m', module_name='a b'),
+               'deploy': dict(srv, deploy='copy x'), 'password': dict(srv, password='a b'), 'stop': dict(srv, stop=' '), 'player_name': dict(srv, player_name='a b'),
+               'block': []}
+        for key, block in bad.items():
+            with self.assertRaisesRegex(config.ConfigError, f'invalid: server.{key}'):
+                config.load(self.write(dict(GOOD, server=block)))
+        with self.assertRaisesRegex(config.ConfigError, 'invalid: server.ready_regex: not a regex'):
+            config.load(self.write(dict(GOOD, server=dict(srv, ready_regex='('))))
+
 
 class ErfGff(TmpCase):
     # FAILS WHEN: a module written and read back loses or changes a resource or a module.ifo field
@@ -132,6 +152,8 @@ class MakeTestMod(TmpCase):
         self.assertEqual(gff.get_resref(gff.parse(mod.find('module', 2014))[1], 'Mod_OnClientEntr'), 'st_boot')
         boot = mod.find('st_boot', 2009).decode()
         self.assertLess(boot.index('"orig_enter"'), boot.index('"my_bot"'))
+        # FAILS WHEN: st_boot does not log the entry marker before anything else (server mode waits for it)
+        self.assertLess(boot.index('WriteTimestampedLogEntry("NWNTF client entered")'), boot.index('"orig_enter"'))
         for name in ('st_boot', 'my_bot'):
             self.assertIsNotNone(mod.find(name, 2010), name)
         self.assertIsNone(mod.find('st_core', 2010))   # include-only files are not compiled
@@ -208,3 +230,15 @@ class Doctor(TmpCase):
         with mock.patch.object(doctor.shutil, 'which', return_value='py.exe'), \
                 mock.patch.object(doctor, 'answers', return_value=(True, 'ok')):
             self.assertEqual(doctor.check_path_python()[0], 'PASS')
+
+    # FAILS WHEN: a server command that is not found, a missing module/database folder or character passes, or a log
+    # that is not there yet (the server makes it at its first start) fails instead of WARN
+    def test_server_block(self):
+        (self.tmp / 'logs.txt').write_text('x')
+        srv = {'address': 'h:1', 'logs': [str(self.tmp / 'logs.txt'), str(self.tmp / 'later.txt')], 'start': 'cmd /c start.cmd',
+               'stop': '"C:/no/such/stop.exe" --now', 'module_dir': str(self.tmp), 'database_dir': str(self.tmp / 'nodb'),
+               'character': str(self.tmp / 'pc.bic'), 'cdkey': str(self.tmp / 'logs.txt')}
+        got = {(item, verdict) for verdict, item, _ in doctor.check_server(srv)}
+        self.assertEqual({('server.start', 'PASS'), ('server.stop', 'FAIL'), ('server.module_dir', 'PASS'),
+                          ('server.database_dir', 'FAIL'), ('server.character', 'FAIL'), ('server.cdkey', 'PASS'), ('server.logs', 'PASS'),
+                          ('server.logs', 'WARN')}, got)

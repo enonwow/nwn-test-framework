@@ -3,7 +3,8 @@
 Usage: python tools/config.py [--config <file>]
 Prints the resolved configuration as JSON (relative profiles_dir / runs_dir resolved against the
 folder of the config file). Exit code: 0 = valid, 2 = missing or invalid (the message names the key).
-Library: load(path=None) -> dict, game_exe(cfg) -> Path, exe_sha256(path) -> str, ConfigError.
+The optional "server" block (runner/run.ps1 -Server) is checked too (server_problem).
+Library: load(path=None) -> dict, game_exe(cfg) -> Path, exe_sha256(path) -> str, server_problem(block) -> str, ConfigError.
 """
 import hashlib
 import json
@@ -48,7 +49,53 @@ def load(path=None):
     for key in ('profiles_dir', 'runs_dir'):
         if not Path(cfg[key]).is_absolute():
             cfg[key] = str((path.parent / cfg[key]).resolve())
+    if 'server' in cfg:
+        bad = server_problem(cfg['server'])
+        if bad:
+            raise ConfigError(f'config key invalid: server.{bad} in {path} (skills/nwn-test-server; {HINT})')
     return cfg
+
+
+SERVER_TEXT = ('address', 'host_command', 'status', 'start', 'stop', 'ready_regex', 'module_dir', 'module_name',
+               'deploy', 'database_dir', 'password', 'character', 'player_name', 'cdkey')
+SERVER_KEYS = set(SERVER_TEXT) | {'logs', 'ready_timeout'}
+
+
+def server_problem(srv):
+    """'' for a valid optional "server" block (runner/run.ps1 -Server), else '<key>: <what is wrong>'."""
+    if not isinstance(srv, dict):
+        return 'block: want a JSON object'
+    for key in sorted(set(srv) - SERVER_KEYS):
+        return f'{key}: unknown key (keys: {", ".join(sorted(SERVER_KEYS))})'
+    for key in SERVER_TEXT:
+        if key in srv and (not isinstance(srv[key], str) or (key != 'password' and not srv[key].strip())):
+            return f'{key}: want a non-empty string'
+    if not re.fullmatch(r'[\w.-]+:\d{1,5}', srv.get('address', '')):
+        return 'address: want host:port, e.g. 127.0.0.1:5121 (host_command may replace the host)'
+    logs = srv.get('logs')
+    if not isinstance(logs, list) or not logs or not all(isinstance(s, str) and s.strip() for s in logs):
+        return 'logs: want a list of log file paths, the first one with the bot lines (WriteTimestampedLogEntry)'
+    if 'start' in srv and 'ready_regex' not in srv:
+        return 'ready_regex: needed with start (the log line that says the module is loaded)'
+    if 'ready_regex' in srv:
+        try:
+            re.compile(srv['ready_regex'])
+        except re.error as exc:
+            return f'ready_regex: not a regex: {exc}'
+    t = srv.get('ready_timeout', 300)
+    if type(t) is not int or not 1 <= t <= 3600:
+        return 'ready_timeout: want seconds, 1..3600'
+    if ('module_dir' in srv) != ('module_name' in srv) or ('deploy' in srv and 'module_dir' in srv):
+        return 'module_dir: give module_dir with module_name, or deploy, not both'
+    if 'module_name' in srv and not re.fullmatch(r'[\w.-]{1,16}', srv['module_name']):
+        return 'module_name: want the module name the server loads (letters, digits, _ . -; at most 16)'
+    if 'deploy' in srv and '{mod}' not in srv['deploy']:
+        return 'deploy: want a command line with {mod} (the path of the test module)'
+    if 'player_name' in srv and not re.fullmatch(r'[\w.-]{1,32}', srv['player_name']):
+        return 'player_name: want letters, digits, _ . - (at most 32)'
+    if re.search(r'[\s"]', srv.get('password', '')):
+        return 'password: no spaces or quotes (it goes on the client command line)'
+    return ''
 
 
 def game_exe(cfg):

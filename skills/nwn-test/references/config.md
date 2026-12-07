@@ -14,6 +14,7 @@ One file in the repo root, not committed. Start from `nwntf.example.json`. Check
 | `qualified_exe_sha256` | list of 64-hex strings | Game builds admitted for real input (`-Clicks sdl`); may be empty |
 | `profiles_dir` | path | Where test profiles live; relative = against the folder of `nwntf.json` |
 | `runs_dir` | path | Where run folders go; relative = against the folder of `nwntf.json` |
+| `server` | object, optional | The user's own game server for `run.ps1 -Server`; keys in `../../nwn-test-server/references/server-block.md` |
 
 Example (`nwntf.example.json`):
 
@@ -66,7 +67,7 @@ Only scripts with `void main` or `int StartingConditional` are compiled; the inc
 ```
 powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <file.mod> [-Hak a.hak,b.hak]
   [-LinkHak name,..] [-Tlk name,..] [-Language en] [-Out <dir>] [-Scale 1.3] [-Width 1280 -Height 960] [-X px -Y px]
-  [-Timeout 300] [-Clicks dry|sdl] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15]]
+  [-Timeout 300] [-Clicks dry|sdl] [-Server] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15]]
 ```
 
 | Option | Default | Meaning |
@@ -80,6 +81,7 @@ powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module 
 | `-Width`, `-Height` | 1280, 960 | Windowed client size |
 | `-Timeout` | 300 | Seconds before the runner gives up; when passed, also the wait for the first code (else 120) |
 | `-Clicks` | none | `dry` or `sdl` (see the `nwn-test-input` skill) |
+| `-Server` | off | Run on the server of the `server` block with `+connect` (skill `nwn-test-server`) |
 | `-Diag` | off | Periodic frames, full bursts, film; `-Every`, `-Frames`, `-Record` tune them |
 
 The runner calls its Python helpers with `$env:NWNTF_PYTHON` when set (the MCP server sets it to its own interpreter),

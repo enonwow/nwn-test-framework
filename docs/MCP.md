@@ -33,7 +33,9 @@ Other clients: a stdio server with command `python` and argument `<clone>/mcp_se
 ## A run
 
 1. `build_test_module(module, bots, entry, name)`; the `MAKE PASS` line names the test module.
-2. `run_start(name, mod, clicks)`; `clicks` is `""`, `"dry"` or `"sdl"`.
+2. `run_start(name, mod, clicks)`; `clicks` is `""`, `"dry"` or `"sdl"`. `server=True` adds `-Server`: the module runs
+   on the user's own server from the `server` block of `nwntf.json` (skills/nwn-test-server); `doctor` checks that block.
+   The verdict then reads the bot lines from `nwserverLog1.txt` and runs `log_errors` on every server log slice too.
 3. `run_status(name, prefix)` every 10 to 20 seconds until it no longer starts with `RUN RUNNING`.
 4. Read the last line: `VERDICT PASS` needs runner exit 0, `RESULT PASS` and no `LOGERR FAIL` in any log.
 5. `run_frame` for every frame before saying anything about how a window looks.

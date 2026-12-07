@@ -1,5 +1,5 @@
 # Bot input requests for runner/run.ps1 (dot-sourced). The bot writes requests into the campaign database st_click of the
-# profile (table c: id, x, y, x2, y2, hv, txt, nm). -Clicks dry: one shot per request, no input. -Clicks sdl: events pushed
+# profile, or of the server with -Server (table c: id, x, y, x2, y2, hv, txt, nm). -Clicks dry: one shot per request, no input. -Clicks sdl: events pushed
 # into THIS client's SDL queue by input/sdl_input.py (JSON batches on stdin, one process per request or plan step).
 # The user's mouse, keyboard and focus are never used.
 # Counters in the run's script scope: sdlN batches, sdlFail failed batches or unreadable requests, sdlSkip skipped requests.
@@ -10,13 +10,17 @@ $OutputEncoding = New-Object Text.UTF8Encoding($false)
 try { [Console]::OutputEncoding = $OutputEncoding } catch { }   # no console attached: python output is ASCII JSON anyway
 $env:PYTHONUTF8 = '1'
 
-# fresh request database (table m: 1 = dry, so the bot acts by script)
-function Initialize-ClickDb([string]$P, [string]$Clicks, [string]$Out) {
-  $cdb = "$P\database\st_click.sqlite3"
-  if (-not $Clicks) { Remove-Item $cdb -Force -ErrorAction SilentlyContinue; return $cdb }   # a stale DB would read as "clicks on"
-  New-Item -ItemType Directory -Force "$P\database" | Out-Null
-  Remove-Item $cdb -Force -ErrorAction SilentlyContinue
-  & $NwntfPython -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table m(dry integer)'); c.execute('create table c(id integer primary key, x integer, y integer, x2 integer, y2 integer, hv integer, txt text, nm text)'); c.execute('insert into m values(?)', (int(sys.argv[2]),)); c.commit()" $cdb ([int]($Clicks -eq 'dry'))
+# fresh request database in folder $Dir (table m: 1 = dry, so the bot acts by script). -Shared: a server's database
+# folder, maybe on a network share (\\wsl$) without file locks: emptied in place (a running server may hold it open,
+# a new file would leave it on the old one) and opened with nolock=1; the runner only writes before the client joins.
+function Initialize-ClickDb([string]$Dir, [string]$Clicks, [string]$Out, [switch]$Shared) {
+  $cdb = "$Dir\st_click.sqlite3"
+  if (-not $Shared) {
+    Remove-Item $cdb -Force -ErrorAction SilentlyContinue
+    if (-not $Clicks) { return $cdb }   # a stale DB would read as "clicks on"
+    New-Item -ItemType Directory -Force $Dir | Out-Null
+  }
+  & $NwntfPython -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+('?nolock=1' if sys.argv[3]=='1' else ''),uri=True); c.execute('create table if not exists m(dry integer)'); c.execute('create table if not exists c(id integer primary key, x integer, y integer, x2 integer, y2 integer, hv integer, txt text, nm text)'); c.execute('delete from c'); c.execute('delete from m'); c.execute('insert into m values(?)', (int(sys.argv[2]),)); c.commit()" $cdb ([int]($Clicks -ne 'sdl')) ([int][bool]$Shared)
   if (-not (Test-Path $cdb)) { throw "click DB not created: $cdb" }
   # the bot waits a fixed time per request (the engine keeps campaign DBs locked); this file proves the order offline
   if ($Clicks -eq 'sdl') { Set-Content "$Out\sdl_requests.tsv" "id`tname`tseen_ms`tafter_ms`tend_ms" -Encoding ASCII }
@@ -24,8 +28,9 @@ function Initialize-ClickDb([string]$P, [string]$Clicks, [string]$Out) {
 }
 
 # requests with id > $After, one line each: id, a tab, the ASCII JSON list [x, y, x2, y2, hv, nm, txt] ('' = unreadable)
-function Read-ClickRequests([string]$Db, [int]$After) {
-  & $NwntfPython -c "import json,sqlite3,sys`ntry:`n c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=1)`n for r in c.execute('select id,x,y,x2,y2,hv,nm,txt from c where id>? order by id',(int(sys.argv[2]),)):`n  try: s=json.dumps(r[1:])`n  except Exception: s=''`n  print(str(r[0])+'\t'+s)`nexcept Exception: pass" $Db $After 2>$null
+# -NoLock: a server's shared DB (see Initialize-ClickDb); a read torn by the server's write fails and the next poll repeats it
+function Read-ClickRequests([string]$Db, [int]$After, [switch]$NoLock) {
+  & $NwntfPython -c "import json,sqlite3,sys`ntry:`n c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro'+('&nolock=1' if sys.argv[3]=='1' else ''),uri=True,timeout=1)`n for r in c.execute('select id,x,y,x2,y2,hv,nm,txt from c where id>? order by id',(int(sys.argv[2]),)):`n  try: s=json.dumps(r[1:])`n  except Exception: s=''`n  print(str(r[0])+'\t'+s)`nexcept Exception: pass" $Db $After ([int][bool]$NoLock) 2>$null
 }
 
 # the injector accepts at most 16 characters per text event batch
@@ -58,7 +63,7 @@ function Send-SdlBatch($items) {
   $ps = @(foreach ($it in $items) {
     $script:sdlN++
     $q = @{ mode = 'virtual_sdl'; request_id = "st$($proc.Id)-$script:sdlN"; expected_user_dir = $P; expected_client_size = @($c.R, $c.B); action = $it[0]; x = [int]$it[1]; y = [int]$it[2]
-      record = @{ pid = $proc.Id; parentPid = $PID; executable = $exe; args = @('-userdirectory', $P, '+TestNewModule', $Module); startedUnixMs = $sdlStart; userDir = $P } }
+      record = @{ pid = $proc.Id; parentPid = $PID; executable = $exe; args = $clientArgs; startedUnixMs = $sdlStart; userDir = $P } }
     foreach ($k in $it[3].Keys) { if ($it[3][$k] -is [string]) { $q[$k] = $it[3][$k] } else { $q[$k] = [int]$it[3][$k] } }
     $q
   })
@@ -123,7 +128,7 @@ function Invoke-SdlSteps($key, $steps, $bx, $by) {
 
 # all new requests of the bot; polled every 250 ms by the run loop
 function Invoke-ClickRequests {
-  foreach ($ln in @(Read-ClickRequests $cdb $script:clast)) {
+  foreach ($ln in @(Read-ClickRequests $cdb $script:clast -NoLock:([bool]$Server))) {
     $id, $js = "$ln" -split "`t", 2
     if ($id -notmatch '^\d+$') { continue }
     $script:clast = [int]$id

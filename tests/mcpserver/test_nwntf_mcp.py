@@ -88,6 +88,28 @@ class Server(unittest.TestCase):
             shutil.rmtree(self.runs / 'r')
             self.assertIn('VERDICT FAIL', self.finished(fixture, code), fixture)
 
+    # FAILS WHEN: run_start(server=True) does not pass -Server to the runner, or passes it by default
+    def test_server_flag(self):
+        for name, server in (('s1', True), ('s2', False)):
+            with mock.patch.object(nwntf_mcp.subprocess, 'Popen') as popen, mock.patch.object(nwntf_mcp.threading, 'Thread'):
+                nwntf_mcp.run_start(name, str(self.runs / 'x.mod'), server=server)
+            popen.call_args.kwargs['stdout'].close()
+            self.assertEqual(server, '-Server' in popen.call_args.args[0], name)
+
+    # FAILS WHEN: in server mode the verdict reads the bot result from the client log (the bot writes into the server
+    # log slice nwserverLog1.txt), or an NWNX SQL error in a server log slice leaves the verdict PASS
+    def test_server_verdict(self):
+        (self.runs / 'r').mkdir()
+        (self.runs / 'r' / 'nwclientLog1.txt').write_text('[t] client only\n', encoding='utf-8')
+        shutil.copy(FIX / 'log_pass.txt', self.runs / 'r' / 'nwserverLog1.txt')
+        (self.runs / 'r' / 'nwserverLog2.txt').write_text('I [2026-01-01 10:00:00] [NWNX_Core] [x.cpp:1] loaded\n', encoding='utf-8')
+        (self.runs / 'r.runner.log').write_text(f'{nwntf_mcp.EXIT_LINE}0\n', encoding='utf-8')
+        self.assertIn('VERDICT PASS', nwntf_mcp.run_status('r', 'SMOKE'))
+        (self.runs / 'r' / 'nwserverLog2.txt').write_text('W [2026-01-01 10:00:00] [NWNX_SQL] [x.cpp:1] Query failed\n', encoding='utf-8')
+        text = nwntf_mcp.run_status('r', 'SMOKE')
+        self.assertIn('sql_error', text)
+        self.assertIn('VERDICT FAIL', text)
+
 
 if __name__ == '__main__':
     unittest.main()

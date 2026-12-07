@@ -56,6 +56,13 @@ class RequestValidation(unittest.TestCase):
         self.reject('virtual_sdl_key_not_allowed', action='key', key='LeftAlt')
         self.reject('virtual_sdl_key_not_allowed', action='key', key='w')
 
+    # FAILS WHEN: the window action is unknown, takes a stray field, or is admitted outside the client
+    def test_window_action(self):
+        self.assertEqual(('window', [(10, 10)]), sdl_events.plan(req(action='window'), (800, 600)))
+        self.reject('virtual_sdl_unexpected_action_field', action='window', key='Return')
+        self.reject('virtual_sdl_outside_client', action='window', x=900)
+        self.assertEqual(4, len(sdl_events.extra_events(req(action='window'), 7)))
+
     def test_drag_steps(self):
         self.reject('virtual_sdl_step_limit', action='drag', to_x=50, to_y=50, steps=1)
         action, points = sdl_events.plan(req(action='drag', to_x=50, to_y=30, steps=4), (800, 600))
@@ -71,6 +78,7 @@ class EventEncoding(unittest.TestCase):
                  (sdl_events.key_event(7, 'Tab', False), 0x301)]
         cases += [(e, 0x403) for e in sdl_events.extra_events(req(action='wheel', wheel_y=2), 7)]
         cases += [(e, 0x303) for e in sdl_events.extra_events(req(action='text', text='ab'), 7)]
+        cases += [(e, 0x200) for e in sdl_events.extra_events(req(action='window'), 7)]
         for data, kind in cases:
             self.assertEqual(56, len(data))
             self.assertEqual((kind, 7), struct.unpack_from('<I4xI', data))

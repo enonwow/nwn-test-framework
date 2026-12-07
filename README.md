@@ -34,8 +34,8 @@ started, never another one). Antivirus software may flag this; see `skills/nwn-t
 ## Requirements
 
 - Windows 10 or 11, Windows PowerShell 5.1, Python 3
-- Neverwinter Nights: Enhanced Edition (the client is the only game component needed); the module must load in
-  single player, so one that needs NWNX, a database or a server will not run (docs/ARCHITECTURE.md, Limits)
+- Neverwinter Nights: Enhanced Edition; a module that needs NWNX, a database or a server runs on your own server with
+  `run.ps1 -Server` (skills/nwn-test-server; limits in docs/ARCHITECTURE.md)
 - A NWScript compiler (neverwinter.nim tools)
 ## Layout
 

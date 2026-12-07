@@ -104,6 +104,18 @@ class PolicyAdmission(unittest.TestCase):
         self.cmdline = ['nwmain.exe', '-userdirectory', str(other)]
         self.assertEqual('virtual_sdl_profile_not_admitted', self.code())
 
+    # FAILS WHEN: a framework-profile client is admitted with arguments other than the runner's two forms
+    # (+TestNewModule <m>, or +connect <addr> [+password <pw>]), or one of those forms is refused
+    def test_runner_argument_forms(self):
+        base = ['nwmain.exe', '-userdirectory', str(self.profile)]
+        for good in (['+TestNewModule', 'm'], ['+connect', '127.0.0.1:5121'], ['+CONNECT', 'h:1', '+password', 'pw']):
+            self.cmdline = base + good
+            self.assertEqual(b'MZ fake client', self.admit(), good)
+        for bad in ([], ['+connect'], ['+TestNewModule', 'm', '+connect', 'h:1'], ['+connect', 'h:1', '-dmc'],
+                    ['+connect', 'h:1', '+password'], ['+LoadNewModule', 'm'], ['+connect', 'h:1', '+password', 'p', 'x']):
+            self.cmdline = base + bad
+            self.assertEqual('virtual_sdl_unexpected_arguments', self.code(), bad)
+
     def test_sha_not_in_config(self):
         self.cfg['qualified_exe_sha256'] = ['1' * 64]
         self.assertEqual('virtual_sdl_unqualified_executable', self.code())
@@ -227,6 +239,15 @@ class Dispatch(unittest.TestCase):
             self.run_dispatch({'action': 'key', 'x': 5, 'y': 6, 'key': 'Return'}, lambda s: None)
         self.assertEqual(('virtual_sdl_identity_or_geometry_changed', False), (str(cm.exception), cm.exception.submitted))
         self.assertEqual('not_started', cm.exception.receipt['outcome'])
+
+    # FAILS WHEN: a window action does not queue window events for the client's own window first and then one
+    # move to x, y (server mode: the character list acts on them), or queues a button event
+    def test_window(self):
+        out, remote = self.run_dispatch({'action': 'window', 'x': 5, 'y': 6}, lambda s: s)
+        types = [struct.unpack_from('<I', e)[0] for e in remote.events]
+        self.assertEqual([0x200] * 4 + [0x400], types)
+        self.assertEqual([(5, e) for e in (1, 3, 10, 12)], [struct.unpack_from('<IB', e, 8) for e in remote.events[:4]])
+        self.assertEqual((5, 6), struct.unpack_from('<ii', remote.events[4], 20))
 
     def test_event_refused(self):
         with self.assertRaises(ValueError) as cm:

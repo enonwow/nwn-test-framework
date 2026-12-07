@@ -4,7 +4,9 @@ Usage: python tools/log_errors.py <client log> [--prefix <PREFIX>]
   --prefix  the bot's log prefix (default STLOG); the bot's own lines are skipped, because a
             checked value or a note may quote any text.
 Kinds: script_error (VM "Script error:" / "Script <name> ... ERROR:" / division by zero),
-too_many_instructions, stack_overflow, stack_underflow, missing_resource.
+too_many_instructions, stack_overflow, stack_underflow, missing_resource; server logs with NWNX also
+sql_error (NWNX_SQL warning or error line; not the reconnect warning of every first connect) and
+nwnx_error (any NWNX error line).
 Output: one "LOGERR FAIL <line no>: <kind>" per hit, then "LOGERR PASS|FAIL lines=<n> hits=<n>".
 Exit code: 0 = no hit, 1 = at least one hit, 2 = usage or unreadable log.
 """
@@ -14,6 +16,9 @@ from pathlib import Path
 
 # first match wins; ordered from the most to the least specific
 KINDS = [
+    # NWNX server logs: "<level> [date time] [NWNX_<plugin>] [file:line] message"; SQL warnings and errors, any error
+    ('sql_error', re.compile(r'^[EW] \[[^\]]*\] \[NWNX_SQL\]')),
+    ('nwnx_error', re.compile(r'^E \[[^\]]*\] \[NWNX')),
     ('too_many_instructions', re.compile(r'TOO MANY INSTRUCTIONS', re.I)),
     ('stack_overflow', re.compile(r'stack overflow', re.I)),
     ('stack_underflow', re.compile(r'stack underflow', re.I)),
@@ -24,6 +29,8 @@ KINDS = [
                                     r"|\bresource\b.*\b(?:not found|missing)\b", re.I)),
 ]
 TIMESTAMP = re.compile(r'^\[[^\]]*\]\s*')
+# NWNX_SQL logs this warning on every first connect, even a good one; a failed reconnect logs E lines (sql_error)
+SKIP = re.compile(r'^W \[[^\]]*\] \[NWNX_SQL\] \S+ Database connection lost\. Reconnecting')
 
 
 def hits(text, prefix='STLOG'):
@@ -31,7 +38,7 @@ def hits(text, prefix='STLOG'):
     own = re.compile(rf'^{re.escape(prefix)}\b')
     out = []
     for no, line in enumerate(text.splitlines(), 1):
-        if own.match(TIMESTAMP.sub('', line, count=1)):
+        if own.match(TIMESTAMP.sub('', line, count=1)) or SKIP.match(line):
             continue
         kind = next((k for k, rx in KINDS if rx.search(line)), None)
         if kind:

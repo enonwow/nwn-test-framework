@@ -32,6 +32,23 @@ class LogErrors(unittest.TestCase):
         self.assertIn('LOGERR FAIL 5: missing_resource', out)
         self.assertIn('hits=4', out)
 
+    # FAILS WHEN: an NWNX SQL warning/error or another NWNX error line in a server log passes, or an NWNX info line
+    # (a successful query may quote any text) fails
+    def test_server_nwnx_lines(self):
+        text = ('I [2026-01-01 10:00:00] [NWNX_SQL] [SQL.cpp:1] Successful SQL query. Query: "select error"\n'
+                'W [2026-01-01 10:00:01] [NWNX_SQL] [MySQL.cpp:2] Failed to prepare statement: syntax\n'
+                'E [2026-01-01 10:00:02] [NWNXLib] [ScriptAPI.cpp:3] Plugin X is not loaded\n'
+                'W [2026-01-01 10:00:03] [NWNX_Tweaks] [T.cpp:4] a warning of another plugin\n')
+        self.assertEqual([(2, 'sql_error'), (3, 'nwnx_error')], log_errors.hits(text))
+
+    # FAILS WHEN: the reconnect warning NWNX_SQL logs on every good first connect fails a clean server log, or a
+    # failed reconnect (E line) passes. Line shapes from a real NWNX 8193.37 server log.
+    def test_nwnx_sql_first_connect(self):
+        warn = 'W [15:34:28] [NWNX_SQL] [SQL.cpp:105] Database connection lost. Reconnecting..\n'
+        self.assertEqual([], log_errors.hits(warn + 'N [15:34:28] [NWNX_SQL] [SQL.cpp:112] Reconnect successful.\n'))
+        bad = "E [15:31:04] [NWNX_SQL] [SQL.cpp:117] Reconnect attempt 1 out of 19 failed: Access denied for user 'x'\n"
+        self.assertEqual([(2, 'sql_error')], log_errors.hits(warn + bad))
+
     def test_clean_log_passes_and_skips_bot_lines(self):
         code, out = run(log_errors.main, FIX / 'log_pass.txt', '--prefix', 'SMOKE')
         self.assertEqual(code, 0, out)
