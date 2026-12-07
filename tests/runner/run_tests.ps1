@@ -150,14 +150,14 @@ T 'sdl_batch_same_identity' {
   $child = Join-Path $tmp 'echo_child.py'
   Set-Content $child -Encoding ASCII @'
 import json, sys
-bs = json.load(sys.stdin)['batches']
+bs = json.loads(sys.stdin.buffer.read())['batches']   # bytes: a BOM from the pipe is accepted, as in the injector
 for b in bs:
     r = b['record']
     print(json.dumps({'ok': r['args'] == bs[0]['record']['args'] and r['userDir'] == b['expected_user_dir'] == r['args'][1]}))
 '@
   $P = Join-Path $tmp 'idprof'; $Module = 'm'; $exe = 'x.exe'; $sdlStart = 1; $sdlChild = $child
   $proc = [pscustomobject]@{ Id = 7 }; $c = [pscustomobject]@{ R = 10; B = 10 }; $script:sdlN = 0; $script:sdlFail = 0
-  $log = @(Send-SdlBatch @(, @('click', 1, 2, @{}), @('key', 1, 2, @{ key = 'End' }), @('text', 1, 2, @{ text = 'ab' }))) -join ' / '
+  $log = @(Send-SdlBatch @(@('click', 1, 2, @{}), @('key', 1, 2, @{ key = 'End' }), @('text', 1, 2, @{ text = 'ab' }))) -join ' / '
   ($script:sdlFail -eq 0) | Test-Ok "fail=$script:sdlFail log: $log"
 }
 # FAILS WHEN: the template carries account data (keys, secrets, player names, server history)
