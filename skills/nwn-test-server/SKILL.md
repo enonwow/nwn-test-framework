@@ -70,5 +70,6 @@ runs the first plain click entered.
 | `FAIL server: runs another build (<id>)` | The server was up with another module: stop it, run again |
 | `FAIL server: <address> in use by another run` | One run per server at a time |
 | `Could not translate address.` on every `join_*.png` | No player name, or no CD key outside Steam (`cdkey`) |
+| `Your CD Key is still in use` on `join_*.png` | Another client holds the same key: close it, wait 5 minutes |
 | `FAIL server: the client did not enter the module (join)` | `join_*.png`: address, password, missing HAKs (`-LinkHak`) |
 | Bot lines missing | The bot log is not the first entry of `logs` |
