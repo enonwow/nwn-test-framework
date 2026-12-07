@@ -72,11 +72,10 @@ Only scripts with `void main` or `int StartingConditional` are compiled; the inc
 ## Runner options
 
 ```
-powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <file.mod> [-Hak
-a.hak,b.hak]
-  [-LinkHak name,..] [-Tlk name,..] [-Language en] [-Out <dir>] [-Scale 1.3] [-Width 1280 -Height 960] [-X px -Y px]
-  [-Timeout 300] [-Clicks dry|sdl] [-Server] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>']
-  [-Diag [-Every 15] [-Frames 40] [-Record 10]] [-Baseline <file>]
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <file.mod>
+  [-Hak a.hak,b.hak] [-LinkHak name,..] [-Tlk name,..] [-Language en] [-Out <dir>] [-Scale 1.3]
+  [-Width 1280 -Height 960] [-X px -Y px] [-Timeout 300] [-Clicks dry|sdl] [-Server] [-SdlPlan plan.json]
+  [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15] [-Frames 40] [-Record 10]] [-Baseline <file>]
 ```
 
 | Option | Default | Meaning |

@@ -52,7 +52,7 @@ To see why a run failed, or to judge a folder again, the same checks one by one:
 
 ```
 python tools/result_from_log.py <out>/nwclientLog1.txt --prefix <PREFIX>
-python tools/log_errors.py <out>/nwclientLog1.txt --prefix <PREFIX>     (and every nwengineLog*.txt)
+python tools/log_errors.py <out>/nwclientLog1.txt --prefix <PREFIX>   # and every nwengineLog*.txt
 python tools/shots_check.py <out> <out>/nwclientLog1.txt --prefix <PREFIX>
 ```
 

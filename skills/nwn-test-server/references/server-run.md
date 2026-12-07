@@ -26,7 +26,7 @@ qualified game build even without `-Clicks`.
 | `server_<what>.log` | Output of each command line (`status`, `start`, `deploy`, `host`, `stop`) |
 | `join_<k>_<kind>.png` | The client before join attempt `k` (`plain`, `window`, `key`) |
 | `runner.log`, `result.txt`, `bot_result.txt` | The runner's output (last line `RUNNER EXIT <code>`), its verdict, the bot's tally; the runner's lines are also appended to `nwserverLog1.txt` |
-| `nwclientLog1.txt` | The client's own log |
+| `nwclientLog1.txt`, `nwengineLog.txt` | The client's own logs; the first is empty (0 bytes) in server mode |
 
 `log_errors.py` reports NWNX errors as `nwnx_error` and NWNX_SQL warnings and errors as `sql_error` (not the
 reconnect warning of every first connect). `StClick` requests go through the server's campaign database:
@@ -41,4 +41,5 @@ python tools/result_from_log.py <out>/nwserverLog1.txt --prefix <PREFIX>
 python tools/log_errors.py <out>/nwserverLog1.txt --prefix <PREFIX>
 ```
 
-Run `log_errors.py` on every `nwserverLog<i>.txt` and on `nwclientLog1.txt` too.
+Run `log_errors.py` on every `nwserverLog<i>.txt` and on `nwengineLog.txt` too (not on the empty `nwclientLog1.txt`,
+which it fails as an empty log).

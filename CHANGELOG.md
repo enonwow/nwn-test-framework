@@ -16,7 +16,9 @@ First release. Proven on Windows 11, one game build (named in the header of
   identity, profile, monitor, size, exe-hash and request guards; never the user's mouse or keyboard. Antivirus note
   in `skills/nwn-test-input/references/sdl-guards.md`.
 - Game build qualification (`tools/qualify.py`): one passing input run admits a build for real input and server mode.
-- Checks: `result_from_log`, `log_errors` (with a baseline of known lines), `shots_check`, `click_marks`, `doctor`.
+- Checks: `result_from_log`, `log_errors` (with a baseline of known lines), `shots_check`, `click_marks`, `doctor`,
+  `config`; every tool prints its usage with `--help`.
+- Examples: `examples/smoke-minimal` (the first run) and `examples/nui-window` (a NUI window driven by input).
 - Capability suite (`suites/capability`): proves per kind of element what input can drive and writes the matrix,
   with the setup it is proven for. Proven: the NUI controls, world clicks and panel keys marked PASS there.
 - Review gates: `analysis_check` for the agent's `ANALYSIS.md`, `review_check` for an independent `REVIEW.md`.
@@ -30,6 +32,7 @@ First release. Proven on Windows 11, one game build (named in the header of
   `.nwntf-run` marker and a folder without it is never emptied; `<mod>.id` is checked against the client log.
 - Claude Code plugin with skills `nwn-test`, `nwn-test-smoke`, `nwn-test-window`, `nwn-test-input`, `nwn-test-review`,
   `nwn-test-server`, their references and eval cases (`docs/EVALS.md`).
-- Repository gates: size check, secret scan, unit tests, CI; in-game fault injection in `tests/faults` (bot FAIL, no
-  done, script error, missing shot, missed click, unserved and badly named requests, stale build, old run folder,
-  missing HAK).
+- Docs for people in `docs/` (setup, configuration, limits, architecture, MCP, evals); MIT license.
+- Repository gates: size check, secret scan, unit tests, runner tests, CI; in-game fault injection in `tests/faults`
+  (bot FAIL, no done, script error, missing shot, missed click, refused click, unserved and badly named requests,
+  stale build, old run folder, missing HAK).
