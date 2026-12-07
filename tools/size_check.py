@@ -59,6 +59,9 @@ def problems(root, limits):
 def main(argv):
     root = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[1]
     limits = json.loads((Path(__file__).resolve().parent / 'limits.json').read_text(encoding='utf-8'))
+    if not repo_files(root):   # a gate that checked nothing must not pass (wrong root, --help)
+        print(f'SIZE FAIL no files under {root}')
+        return 2
     found = problems(root, limits)
     for line in found:
         print('SIZE FAIL ' + line)

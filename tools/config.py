@@ -1,8 +1,9 @@
 """Load and check nwntf.json, the framework configuration in the repo root.
 
 Usage: python tools/config.py [--config <file>]
-Prints the resolved configuration as JSON (relative profiles_dir / runs_dir resolved against the
-folder of the config file). Exit code: 0 = valid, 2 = missing or invalid (the message names the key).
+Prints the resolved configuration as JSON (relative profiles_dir / runs_dir and server paths resolved against
+the folder of the config file; server.password shown as ***, server.cdkey only as set).
+Exit code: 0 = valid, 2 = missing or invalid (the message names the key).
 The optional "server" block (runner/run.ps1 -Server) is checked too (server_problem).
 Library: load(path=None) -> dict, game_exe(cfg) -> Path, exe_sha256(path) -> str, server_problem(block) -> str, ConfigError.
 """
@@ -53,12 +54,23 @@ def load(path=None):
         bad = server_problem(cfg['server'])
         if bad:
             raise ConfigError(f'config key invalid: server.{bad} in {path} (skills/nwn-test-server; {HINT})')
+        srv = cfg['server']
+        for key in SERVER_PATHS:
+            if key in srv:
+                srv[key] = _from(path, srv[key])
+        srv['logs'] = [_from(path, log) for log in srv['logs']]
     return cfg
+
+
+def _from(cfg_path, value):
+    """A relative path taken from the config file's folder; rooted ones (C:/, \\\\host, /) as they are, like the runner."""
+    return value if re.match(r'[\\/]|[A-Za-z]:', value) else str((cfg_path.parent / value).resolve())
 
 
 SERVER_TEXT = ('address', 'host_command', 'status', 'start', 'stop', 'ready_regex', 'module_dir', 'module_name',
                'deploy', 'database_dir', 'password', 'character', 'player_name', 'cdkey')
 SERVER_KEYS = set(SERVER_TEXT) | {'logs', 'ready_timeout'}
+SERVER_PATHS = ('module_dir', 'database_dir', 'character', 'cdkey')   # and every entry of logs
 
 
 def server_problem(srv):
@@ -77,11 +89,20 @@ def server_problem(srv):
         return 'logs: want a list of log file paths, the first one with the bot lines (WriteTimestampedLogEntry)'
     if 'start' in srv and 'ready_regex' not in srv:
         return 'ready_regex: needed with start (the log line that says the module is loaded)'
+    if 'start' in srv and 'stop' not in srv:
+        return 'stop: needed with start (a server this run started must be stopped by it)'
+    for key in ('module_dir', 'module_name', 'deploy'):
+        if key in srv and 'start' not in srv:
+            return f'{key}: needs start (the test module is deployed only before the runner starts the server)'
     if 'ready_regex' in srv:
+        if '(?P<' in srv['ready_regex']:
+            return 'ready_regex: (?P<name>...) is Python only; the runner (.NET) needs (?<name>...)'
         try:
-            re.compile(srv['ready_regex'])
+            empty = re.search(srv['ready_regex'], '') is not None
         except re.error as exc:
             return f'ready_regex: not a regex: {exc}'
+        if empty:
+            return 'ready_regex: matches the empty string, so any log text would count as ready'
     t = srv.get('ready_timeout', 300)
     if type(t) is not int or not 1 <= t <= 3600:
         return 'ready_timeout: want seconds, 1..3600'
@@ -132,6 +153,12 @@ def main(argv):
     except ConfigError as exc:
         print(f'CONFIG FAIL {exc}')
         return 2
+    srv = cfg.get('server')
+    if srv:   # the printout is read by people and agents: no password, no key file path
+        if 'password' in srv:
+            srv['password'] = '***'
+        if 'cdkey' in srv:
+            srv['cdkey'] = 'set'
     print(json.dumps(cfg, indent=1))
     return 0
 

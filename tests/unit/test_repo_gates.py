@@ -84,6 +84,11 @@ class SizeCheck(unittest.TestCase):
         skill = '---\nname: x\ndescription: Use when testing.\n---\nbody\n'
         self.assertEqual([], size_check.problems(tree({'skills/x/SKILL.md': skill, 'tools/a.py': 'x = 1\n'}), LIMITS))
 
+    def test_gate_that_scanned_nothing_fails(self):
+        for gate in (secret_scan, size_check):
+            self.assertEqual(2, gate.main(['x', '--help']), gate.__name__)
+            self.assertEqual(2, gate.main(['x', str(tree({}))]), gate.__name__)
+
 
 if __name__ == '__main__':
     unittest.main()

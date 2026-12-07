@@ -1,7 +1,8 @@
 # Config, monitor, game exe, profile and lock helpers for runner/run.ps1 (dot-sourced).
 $NwntfKeys = @('nwn_root', 'nwn_home', 'script_compiler', 'test_monitor', 'qualified_exe_sha256', 'profiles_dir', 'runs_dir')
 
-# nwntf.json from the repo root; relative profiles_dir / runs_dir are taken from the file's folder
+# nwntf.json from the repo root; relative profiles_dir / runs_dir and server paths are taken from the file's folder
+# (as tools/config.py does)
 function Read-NwntfConfig([string]$Path) {
   $hint = 'check the setup with: python tools/doctor.py'
   if (-not (Test-Path -LiteralPath $Path)) { throw "config not found: $Path (copy nwntf.example.json to nwntf.json and fill it in; $hint)" }
@@ -13,6 +14,10 @@ function Read-NwntfConfig([string]$Path) {
   }
   $root = Split-Path -Parent ((Resolve-Path -LiteralPath $Path).Path)
   foreach ($k in 'profiles_dir', 'runs_dir') { if (-not [IO.Path]::IsPathRooted($c.$k)) { $c.$k = Join-Path $root $c.$k } }
+  if ($c.server) {
+    foreach ($k in 'module_dir', 'database_dir', 'character', 'cdkey') { if ($c.server.$k -and -not [IO.Path]::IsPathRooted($c.server.$k)) { $c.server.$k = Join-Path $root $c.server.$k } }
+    if ($c.server.logs) { $c.server.logs = @($c.server.logs | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { Join-Path $root $_ } }) }
+  }
   $c
 }
 
@@ -35,14 +40,14 @@ function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm
 function Test-QualifiedExe([string]$Sha, $Cfg) { @($Cfg.qualified_exe_sha256 | ForEach-Object { "$_".ToLowerInvariant() }) -contains $Sha }
 
 # one run per profile: a lock file opened exclusively and deleted on close (also when the process dies); a leftover file
-# that nobody holds open is removed and taken
-function Lock-Profile([string]$P) {
+# that nobody holds open is removed and taken. $Busy: the refusal text (Lock-Server uses the same lock)
+function Lock-Profile([string]$P, [string]$Busy = 'profile in use by another run') {
   New-Item -ItemType Directory -Force $P | Out-Null
   $f = Join-Path $P '.nwntf.lock'
   $open = { New-Object IO.FileStream($f, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose) }
   try { $s = & $open } catch {
-    try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop } catch { throw "profile in use by another run: $P (lock $f)" }
-    try { $s = & $open } catch { throw "profile in use by another run: $P (lock $f)" }
+    try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop } catch { throw "${Busy}: $P (lock $f)" }
+    try { $s = & $open } catch { throw "${Busy}: $P (lock $f)" }
   }
   $b = [Text.Encoding]::ASCII.GetBytes("pid $PID`r`n"); $s.Write($b, 0, $b.Length); $s.Flush()
   $s

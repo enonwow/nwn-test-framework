@@ -25,12 +25,12 @@ It is the preferred way to run a test; the command lines stay as the contract un
 | Capability suite | `suites/capability/` | Bots and one run that prove what real input can drive; generates `skills/nwn-test/references/capabilities.md`. |
 | Review | `tools/analysis_check.py`, `tools/review_check.py` | Gates for `ANALYSIS.md` and the independent `REVIEW.md` of a run's frames. |
 | Bot API | `nss/` (`lib_selftest` + `st_core`, `st_shot`, `st_click`, `st_text`) | NWScript included by the bot. Writes `<PREFIX> PASS\|FAIL <name> \| info`, `SUMMARY`, `shot <name> code <N>` and `click ...` lines to the client log; shows pixel codes; queues input requests in the campaign DB `st_click`. |
-| Module Builder | `tools/make_test_mod.py` (`erf.py`, `gff.py`) | In: source module, bot scripts, entry resref. Out: a test copy with `nss/*.nss`, the bots and the generated `st_boot` as `Mod_OnClientEntr` (original handler first, then the bot). The source is never modified (SHA-256 checked). |
+| Module Builder | `tools/make_test_mod.py` (`erf.py`, `gff.py`) | In: source module, bot scripts, entry resref. Out: a test copy with `nss/*.nss`, the bots and the generated `st_boot` as `Mod_OnClientEntr` (original handler first, then the bot); `st_boot` logs the build id (also in `<out>.id`). The source is never modified (SHA-256 checked). |
 | Environment | `nwntf.json`, `tools/config.py`, `tools/doctor.py`, `runner/lib/profile.ps1` | Config keys, monitor, game exe; one isolated profile per run with a lock file. `doctor.py` is read only; `qualify.py` admits a game build for input after one passing `-Clicks sdl` run. |
 | Runner | `runner/run.ps1` | The only component that starts and stops the game client. Puts the client in a kill-on-close job (it dies with the runner), places the window, reads pixel codes, calls Capture and the Input Injector, copies logs, exits 0 (done signalled, every shot has a frame) or 1. |
 | Capture | `runner/lib/signal.ps1`, `runner/lib/win32.ps1` | PrintWindow of the client area: `sig_<code>.png`, bursts, periodic frames, film via ffmpeg. No input APIs. |
 | Input Injector | `input/` (`sdl_input.py`, `own_child.py`, `own_virtual_sdl.py`, `sdl_*.py`) | The only component that touches game input: SDL events into the queue of the runner's own client, after identity, policy, monitor, size and exe-hash guards; it reads `nwntf.json` itself and admits only a client whose real command line has `-userdirectory` under `profiles_dir` and whose exe sha256 is qualified. Called once per bot request (or `-SdlPlan` step) with the JSON batches of that request on stdin; answers one JSON line per batch. |
-| Server mode | `runner/lib/server.ps1`, the `server` block | `run.ps1 -Server`: status / start (wait for `ready_regex`) / deploy the test copy as `module_name`, `+connect <address>`, join, then the usual run; stops only a server this run started. Saves the slice of each server log written during the run as `nwserverLog<i>.txt` (1 = the bot log) and the command outputs as `server_<what>.log`. |
+| Server mode | `runner/lib/server.ps1`, the `server` block | `run.ps1 -Server`: status / start (wait for `ready_regex`) / deploy the test copy as `module_name`, `+connect <address>`, join (only the build id of `-Mod`), then the usual run; stops only a server this run started. One run per server address. Saves the slice of each server log written during the run as `nwserverLog<i>.txt` (1 = the bot log) and the command outputs as `server_<what>.log`. |
 | Results | `tools/result_from_log.py`, `runner/lib/postcheck.ps1` | `result.txt` and `RESULT PASS\|FAIL` from the bot lines; runner postcheck lines `POSTCHECK`, `FAIL runner_done`, `FAIL input_touched_user`. |
 | Checks | `tools/log_errors.py`, `tools/shots_check.py`, `tools/click_marks.py` | Engine and script errors in logs; every shot line has its frame; click points drawn on shots. |
 
@@ -44,8 +44,9 @@ Gates for the repository itself: `tools/size_check.py`, `tools/secret_scan.py`, 
   stops and reads but never installs or configures. That mode needs a server the client can reach over UDP, a profile
   that may connect (player name, and the user's CD key file when the game is not started by Steam), the server's
   `database` folder readable from Windows for input requests, and a way past the character list.
-- Server mode is proven on a WSL 2 server, plain and with NWNX and MySQL, at UI scale 1.0: one plain SDL click pressed
-  Play without focus. A profile without the CD key file stops at "Could not translate address". Other scales are untested.
+- Server mode is proven on a WSL 2 server, plain and with NWNX and MySQL, at UI scale 1.0 with SDL clicks (one plain
+  SDL click pressed Play without focus) and at 1.3 dry. A profile without the CD key file stops at "Could not
+  translate address". Docker and VM are untested.
 - Every run starts with empty `database/`, `localvault/`, `servervault/`, `saves/`, `currentgame/`, `temp/`, `tempclient/`
   and `dmvault/` in its profile: a module cannot keep campaign data or characters from one run to the next (no
   persistence tests across runs). Kept: `settings.tml`, `nwn.ini`, `nwnplayer.ini`, `cryptographic_secret`, caches and

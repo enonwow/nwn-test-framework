@@ -23,8 +23,8 @@ python tools/make_test_mod.py --module <src.mod> --bot <a.nss> [--bot <b.nss> ..
                               --entry <script resref> --out <dst.mod> [--config <nwntf.json>]
 ```
 
-   Expect `MAKE PASS <out> scripts=<n> entry=<resref> original=<resref|->`. `original=-` means the module had no
-   client-enter script; otherwise that handler runs first, then the bot.
+   Expect `MAKE PASS <out> scripts=<n> entry=<resref> original=<resref|-> id=<build id>`. `original=-` means the
+   module had no client-enter script; otherwise that handler runs first, then the bot.
 4. Run it in the framework's own client:
 
 ```

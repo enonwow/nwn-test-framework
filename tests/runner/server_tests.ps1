@@ -36,7 +36,8 @@ T 'server_logs_saved' {
   ((Get-Content "$d\nwserverLog1.txt") -eq 'XLOG PASS one' -and (Get-Content "$d\nwserverLog2.txt") -eq 'E [t] [NWNX_SQL] x') | Test-Ok 'wrong slices'
 }
 # FAILS WHEN: a down server is not deployed, started and awaited (ready_regex in a log), a running one is started or
-# deployed again, a start that fails or never gets ready passes, or a server this run did not start is stopped
+# deployed again, a start that fails or never gets ready passes, a server that died while loading is not told apart
+# from a regex that never matches, or a server this run did not start is stopped
 T 'server_start_stop' {
   $o = Join-Path $tmp 'srvout'; $md = Join-Path $tmp 'srvmods'; New-Item -ItemType Directory $o, $md | Out-Null
   $log = Join-Path $tmp 'srvready.log'; Set-Content $log 'Server: Module loaded (an earlier start)'
@@ -55,7 +56,9 @@ T 'server_start_stop' {
   if ($st.Fail -notmatch 'exited with 3') { return "failing start: $($st.Fail)" }
   $st = Start-NwntfServer (New-Srv @{ logs = @($log); start = 'ping -n 30 127.0.0.1 >nul'; ready_regex = 'never'; ready_timeout = 2 }) $mod $o
   $line = Stop-NwntfServer (New-Srv @{}) $st $o
-  ($st.Fail -match 'within 2 s' -and $line -match 'killed' -and $st.Proc.WaitForExit(5000)) | Test-Ok "never ready: $($st.Fail) / $line"
+  if (-not ($st.Fail -match 'within 2 s' -and $line -match 'process tree ended' -and $st.Proc.WaitForExit(5000))) { return "never ready: $($st.Fail) / $line" }
+  $st = Start-NwntfServer (New-Srv @{ logs = @($log); status = 'exit /b 1'; start = 'exit /b 0'; ready_regex = 'never'; ready_timeout = 1 }) $mod $o
+  ($st.Fail -match 'within 1 s; status exit 1: the server is not running') | Test-Ok "died while loading: $($st.Fail)"
 }
 # FAILS WHEN: host_command's first word does not replace the host of "address", or deploy does not get the module path
 T 'server_address_and_deploy' {
@@ -105,6 +108,99 @@ T 'server_run_result' {
   $r = Get-RunResult $d '' $true 1 $false 0 0 '' 'no log line matched ready_regex' 'nwserverLog1.txt'
   (($r.Lines -match '^POSTCHECK FAIL missing_shots: 1 of 1') -and ($r.Lines -match '^FAIL bot_checks: 1 FAIL line\(s\) of the bot in nwserverLog1.txt') -and
     ($r.Lines -match '^FAIL server: no log line matched')) | Test-Ok "got: $($r.Lines -join ' / ')"
+}
+# FAILS WHEN: a deploy that exits non-zero or times out, or a module copy that fails, still lets start run (the server
+# would load an old module); the line must name the exit code and server_deploy.log
+T 'server_deploy_fail_stops_start' {
+  $o = Join-Path $tmp 'depfail'; New-Item -ItemType Directory $o | Out-Null; $mod = Join-Path $tmp 'depfail.mod'; Set-Content $mod 'M'
+  $base = @{ logs = @(); status = 'exit /b 1'; start = "echo started> `"$o\started.txt`""; stop = 'exit /b 0'; ready_regex = 'x'; ready_timeout = 2 }
+  $st = Start-NwntfServer (New-Srv ($base + @{ deploy = 'if exist {mod} exit /b 7' })) $mod $o
+  if ($st.Fail -notmatch 'deploy command exited with 7 \(see server_deploy.log\)' -or $st.Started) { return "exit 7: $($st.Fail)" }
+  $st = Start-NwntfServer (New-Srv ($base + @{ module_dir = (Join-Path $tmp 'no\such\dir'); module_name = 'm' })) $mod $o
+  if ($st.Fail -notmatch 'test module not copied' -or $st.Started) { return "copy: $($st.Fail)" }
+  function Invoke-ServerCommand([string]$What, [string]$Line, [string]$Out, [int]$Seconds = 120) { if ($What -eq 'deploy') { -1 } else { 1 } }
+  $st = Start-NwntfServer (New-Srv ($base + @{ deploy = 'x {mod}' })) $mod $o
+  ($st.Fail -match 'deploy command did not end within .*server_deploy.log' -and -not $st.Started -and -not (Test-Path "$o\started.txt")) | Test-Ok "timeout: $($st.Fail)"
+}
+# FAILS WHEN: a -Mod path (or -Out) with cmd.exe syntax reaches a cmd.exe line, or {mod} is put in unquoted (a path with
+# spaces breaks; a config that already quotes "{mod}" keeps working)
+T 'server_cmd_injection' {
+  $cfg = [pscustomobject]@{ server = (New-Srv @{ deploy = 'copy {mod} x' }) }
+  foreach ($bad in 'C:\a&calc.mod', 'C:\a|b.mod', 'C:\a%PATH%.mod', 'C:\a"b.mod', 'C:\a(b).mod', 'C:\a^b.mod', 'C:\a!b!.mod', 'C:\a>b.mod') {
+    if ((Get-ThrowText { Get-ServerConfig $cfg $tmp $bad '' }) -notmatch '^FAIL server: -Mod path has a character cmd.exe interprets') { return "not refused: $bad" }
+  }
+  if ((Get-ThrowText { Get-ServerConfig $cfg $tmp 'C:\ok.mod' 'run&x' }) -notmatch '^FAIL server: -Out has a character') { return 'bad -Out not refused' }
+  $o = Join-Path $tmp 'dep space'; New-Item -ItemType Directory $o | Out-Null; $mod = Join-Path $o 'my test.mod'; Set-Content $mod 'SPACE'
+  foreach ($line in "copy /y {mod} `"$o\d1.mod`"", "copy /y `"{mod}`" `"$o\d2.mod`"") { Publish-TestModule (New-Srv @{ deploy = $line }) $mod $o | Out-Null }
+  ((Get-Content "$o\d1.mod") -eq 'SPACE' -and (Get-Content "$o\d2.mod") -eq 'SPACE') | Test-Ok 'deploy with a spaced path'
+}
+# FAILS WHEN: a command that times out, or a start command stopped at the end, leaves its child processes running (on
+# PowerShell 5.1 Process.Kill() ends cmd.exe only)
+T 'server_kill_tree' {
+  $o = Join-Path $tmp 'tree'; New-Item -ItemType Directory $o | Out-Null
+  $left = { param($n) @(Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -match "-n $n -w 1$n 127\.0\.0\.1" }) }
+  $code = Invoke-ServerCommand hang 'ping -n 41 -w 141 127.0.0.1 >nul' $o 1
+  Start-Sleep 1; $a = @(& $left 41); $a | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  if ($code -ne -1 -or $a.Count) { return "timeout: exit $code, $($a.Count) ping left" }
+  $st = Start-NwntfServer (New-Srv @{ logs = @(); start = 'ping -n 43 -w 143 127.0.0.1 >nul'; stop = 'exit /b 0'; ready_regex = 'never'; ready_timeout = 1 }) 'x' $o
+  $line = Stop-NwntfServer (New-Srv @{ stop = 'exit /b 0' }) $st $o
+  Start-Sleep 1; $b = @(& $left 43); $b | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  ($b.Count -eq 0 -and $line -match 'stop exit 0; start command process tree ended') | Test-Ok "stop: $($b.Count) ping left, $line"
+}
+# FAILS WHEN: a throw (or Ctrl+C) during the ready wait loses the started server: the caller's state object must already
+# say Started with the process, and a throw inside the stop must not escape run.ps1's finally
+T 'server_interrupted_start' {
+  $o = Join-Path $tmp 'intr'; New-Item -ItemType Directory $o | Out-Null; $st = @{}
+  function Start-Sleep { throw 'interrupted' }
+  try { Start-NwntfServer (New-Srv @{ logs = @(); start = 'ping -n 45 127.0.0.1 >nul'; stop = "echo s> `"$o\stopped.txt`""; ready_regex = 'never' }) 'x' $o $st | Out-Null } catch { }
+  Remove-Item function:Start-Sleep
+  if (-not ($st.Started -and $st.Proc)) { return "state after the throw: Started=$($st.Started) Proc=$($st.Proc)" }
+  $line = Close-NwntfServer (New-Srv @{ stop = "echo s> `"$o\stopped.txt`"" }) $st $o
+  if (-not (Test-Path "$o\stopped.txt") -or -not $st.Proc.HasExited) { return "not stopped: $line" }
+  function Stop-NwntfServer { throw 'boom' }
+  ((Close-NwntfServer (New-Srv @{}) $st $o) -match '^server: stop failed: boom') | Test-Ok 'a throwing stop escaped'
+}
+# FAILS WHEN: a second run can take the same server address, a released or leftover (dead owner) lock blocks, or the
+# refusal is not a FAIL line naming the address
+T 'server_lock' {
+  $srv = New-Srv @{ address = 'wsl:5121' }; $r = Join-Path $tmp 'lockruns'
+  $l1 = Lock-Server $srv $r; $e = Get-ThrowText { Lock-Server $srv $r }; Unlock-Profile $l1
+  if ($e -notmatch '^FAIL server: wsl:5121 in use by another run') { return "second lock: $e" }
+  $l2 = Lock-Server (New-Srv @{ address = 'other:1' }) $r; $l3 = Lock-Server $srv $r; Unlock-Profile $l2; Unlock-Profile $l3
+  Set-Content "$r\.server-lock-wsl_5121\.nwntf.lock" 'stale'
+  $l4 = Lock-Server $srv $r; Unlock-Profile $l4; $true
+}
+# FAILS WHEN: a log the start made anew (other creation time) with the same first bytes and a larger size is read from
+# the old offset (the start of this run's text is lost)
+T 'server_log_recreated' {
+  $f = Join-Path $tmp 'reborn.log'; [IO.File]::WriteAllText($f, "header line`n"); $m = Get-LogMark $f
+  Remove-Item $f; [IO.File]::WriteAllText($f, "header line`nnew text of this run`n"); [IO.File]::SetCreationTimeUtc($f, [DateTime]::UtcNow.AddMinutes(5))
+  ((Read-LogSince $m) -eq "header line`nnew text of this run`n") | Test-Ok "got '$(Read-LogSince $m)'"
+}
+# FAILS WHEN: with the build id of -Mod the join takes st_boot's marker of another build (or an old one without id) as
+# entered instead of failing at once, or does not take its own id
+T 'server_join_build_id' {
+  $log = Join-Path $tmp 'joinid.log'
+  function Send-Sdl($act, $x, $y, $more) { "sent $act" }
+  function Save-Frame([string]$Name) { $true }
+  function Assert-UserUntouched([string]$Where) { }
+  $proc = [pscustomobject]@{ HasExited = $false }; $h = [IntPtr]::Zero; $c = [pscustomobject]@{ R = 1280; B = 960 }
+  foreach ($case in @(@('NWNTF client entered 0123456789ab', 'another build \(0123456789ab\), not this test module'), @('NWNTF client entered', 'another build \(no id\)'))) {
+    Set-Content $log 'x'; $mark = Get-LogMark $log; Add-Content $log "[Mon 10:00:00] $($case[0])"
+    $t = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-ServerJoin $mark 20 '1.0' 0 0 'aaaaaaaaaaaa'
+    if ($r.Ok -or $r.Fail -notmatch $case[1] -or $t.Elapsed.TotalSeconds -gt 5) { return "other build: ok=$($r.Ok) fail=$($r.Fail)" }
+  }
+  Set-Content $log 'x'; $mark = Get-LogMark $log; Add-Content $log '[Mon 10:00:00] NWNTF client entered aaaaaaaaaaaa'
+  $r = Invoke-ServerJoin $mark 5 '1.0' 0 0 'aaaaaaaaaaaa'
+  ($r.Ok -and -not $r.Fail) | Test-Ok "own id: $($r.Lines -join ' / ')"
+}
+# FAILS WHEN: input_touched_user does not say where it tripped and which window was in front
+T 'touched_user_detail' {
+  $proc = [pscustomobject]@{ Id = [HW]::FgPid() }; $script:inputTouched = ''
+  $e = Get-ThrowText { Assert-UserUntouched 'before request 3 ok' }
+  $d = Join-Path $tmp 'touched'; New-Item -ItemType Directory $d | Out-Null
+  $r = Get-RunResult $d '' $true 1 $script:inputTouched
+  ($e -match 'input_touched_user' -and ($r.Lines -match '^FAIL input_touched_user: .*\(before request 3 ok; user: -?\d+,-?\d+ fg \d+')) | Test-Ok "got: $($r.Lines -join ' / ')"
 }
 # FAILS WHEN: a -LinkHak name longer than 16 characters is not also linked under the cut name a server sends
 T 'profile_linkhak_cut_name' {

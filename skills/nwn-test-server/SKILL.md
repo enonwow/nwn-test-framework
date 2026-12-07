@@ -13,14 +13,16 @@ module where the server loads it, reads the server logs and stops only a server 
 
 ## Steps
 
-1. Add a `server` block to `nwntf.json`: [server-block.md](references/server-block.md) (keys, a WSL and a Docker example).
-   `python tools/config.py` checks it; `python tools/doctor.py` checks commands, folders and logs (it runs nothing).
-2. Build the test copy as usual (`make_test_mod.py`, skill `nwn-test-smoke`). The contract is the same; the runner
-   deploys it under `server.module_name` (or through `server.deploy`), so the server must load that module name.
-3. Run:
+1. Add a `server` block to `nwntf.json`: [server-block.md](references/server-block.md) (keys, WSL and Docker
+   examples); script templates: [server-scripts.md](references/server-scripts.md). `python tools/config.py` checks
+   the block; `python tools/doctor.py` checks commands, folders and logs (it runs nothing).
+2. Build the test copy with `make_test_mod.py` (skill `nwn-test-smoke`); keep its `<copy>.id` next to it. The
+   runner deploys it under `server.module_name` (or `server.deploy`): the server must load that module name.
+3. Run (the client needs the module's HAKs and TLK, as in single player):
 
 ```
-powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <test.mod> -Server [-Clicks sdl]
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <test.mod> -Server
+    [-LinkHak <hak>,..] [-Tlk <tlk>] [-Clicks sdl]
 ```
 
    MCP: `run_start(..., server=True)`. The runner:
@@ -43,38 +45,30 @@ python tools/log_errors.py <out>/nwserverLog1.txt --prefix <PREFIX>      (and ev
 | File | What |
 |---|---|
 | `nwserverLog<i>.txt` | What server log `i` of `logs` got during this run (1 = the bot log) |
-| `server_status.log`, `server_start.log`, `server_deploy.log`, `server_host.log`, `server_stop.log` | Output of each command line |
+| `server_<what>.log` | Output of each command line (`status`, `start`, `deploy`, `host`, `stop`) |
 | `join_<k>_<kind>.png` | The client before join attempt `k` (`plain`, `window`, `key`) |
-| `nwclientLog1.txt`, `nwengineLog*.txt` | The client's own logs |
+| `runner.log`, `nwclientLog1.txt` | The runner's output; the client's own log |
 
-`log_errors.py` reports NWNX errors (`E [..] [NWNX_..]`) as `nwnx_error` and NWNX_SQL warnings and errors as
-`sql_error` (not the reconnect warning NWNX_SQL logs on every first connect), next to script errors. NWNX and a
-database: [server-block.md](references/server-block.md#nwnx-and-a-database).
-
-## Input
-
-`StClick` works the same: the bot queues requests in the campaign database `st_click`, which the server writes into
-its own `database/` folder. Set `database_dir` to that folder as Windows sees it; the runner opens it without file
-locks (`nolock`), because SQLite locks do not work over a WSL or network share. `-Clicks` without `database_dir` stops.
+`log_errors.py` reports NWNX errors as `nwnx_error` and NWNX_SQL warnings and errors as `sql_error` (not the
+reconnect warning of every first connect). `StClick` requests go through the server's campaign database:
+`database_dir` in [server-block.md](references/server-block.md).
 
 ## Joining
 
 After `+connect` the client shows the server's character list and waits for Play. A bot cannot press it. The runner
-pushes, every 12 s, a plain SDL click on Play, then SDL window events (shown, exposed, enter, focus gained) and a
-click, then Enter, and stops when `st_boot` logs `NWNTF client entered` on the server (or a pixel code appears).
-It never takes the foreground. In the proof runs the first plain click entered; the `join_*.png` frames show where it
-stopped when none does.
+pushes, every 12 s, a plain SDL click on Play, then SDL window events and a click, then Enter, and stops when
+`st_boot` logs `NWNTF client entered <id>` with the build id of `-Mod`. It never takes the foreground. In the proof
+runs the first plain click entered.
 
 ## When it fails
 
 | Line | Cause |
 |---|---|
-| `FAIL server: start exit <n>` / `not ready after <n> s` | `server_start.log`; the regex never matched a line of `logs` |
-| `Could not translate address.` on every `join_*.png` | The client may not connect: no player name, or no CD key outside Steam (`cdkey`) |
-| `FAIL server: the client did not enter the module (join)` | Open the `join_*.png` frames: wrong address, password, missing HAKs (`-LinkHak`), or Play never accepted |
-| Bot lines missing | The bot log is not the first entry of `logs`, or the server writes it elsewhere |
-
-## References
-
-- [server-block.md](references/server-block.md): every key, a WSL and a Docker example
-- Runner options: `../nwn-test/references/config.md`
+| `FAIL server: start command exited with <n>` / `deploy command exited with <n>` | `server_start.log` / `server_deploy.log` |
+| `no log line matched ready_regex within <n> s; status exit 0` | The server runs: the regex matched no line of `logs` |
+| `...; status exit <n>: the server is not running` | It died while loading, or `start.sh` did not detach it |
+| `FAIL server: runs another build (<id>)` | The server was up with another module: stop it, run again |
+| `FAIL server: <address> in use by another run` | One run per server at a time |
+| `Could not translate address.` on every `join_*.png` | No player name, or no CD key outside Steam (`cdkey`) |
+| `FAIL server: the client did not enter the module (join)` | `join_*.png`: address, password, missing HAKs (`-LinkHak`) |
+| Bot lines missing | The bot log is not the first entry of `logs` |

@@ -51,9 +51,10 @@ function Get-UserState {
   $a -join ' | '
 }
 
-# the test client in the foreground while input is injected = the user's keys could reach it: stop the run
+# the test client in the foreground while input is injected = the user's keys could reach it: stop the run.
+# $script:inputTouched keeps where it tripped and the user's cursor / foreground window for the FAIL line.
 function Assert-UserUntouched([string]$Where) {
-  if ([HW]::FgPid() -eq [uint32]$proc.Id) { $script:inputTouched = $true; throw "input_touched_user: test client in the foreground $Where" }
+  if ([HW]::FgPid() -eq [uint32]$proc.Id) { $script:inputTouched = "$Where; user: $(Get-UserState)"; throw "input_touched_user: test client in the foreground $Where" }
 }
 
 # event batches through ONE injector process (interpreter, psutil and the exe hash paid once per bot request). Each item

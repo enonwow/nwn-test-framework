@@ -49,6 +49,17 @@ class LogErrors(unittest.TestCase):
         bad = "E [15:31:04] [NWNX_SQL] [SQL.cpp:117] Reconnect attempt 1 out of 19 failed: Access denied for user 'x'\n"
         self.assertEqual([(2, 'sql_error')], log_errors.hits(warn + bad))
 
+    # FAILS WHEN: an NWNX error hides behind a terminal colour code or a docker compose "name | " prefix, a fatal (F)
+    # line passes, or the first-connect warning in that dress fails a clean log
+    def test_nwnx_lines_coloured_or_prefixed(self):
+        esc = '\x1b'
+        text = (f'{esc}[31mE [10:00:02] [NWNXLib] [x.cpp:3] Plugin X is not loaded{esc}[0m\n'
+                'nwserver-1  | E [10:00:03] [NWNX_SQL] [SQL.cpp:117] Reconnect attempt 1 out of 19 failed\n'
+                'F [10:00:04] [NWNXLib] [x.cpp:9] Fatal: cannot continue\n'
+                f'srv | {esc}[33mW [10:00:05] [NWNX_SQL] [SQL.cpp:105] Database connection lost. Reconnecting..{esc}[0m\n'
+                'srv | STLOG FAIL quoted E [x] [NWNX_SQL] text\n')
+        self.assertEqual([(1, 'nwnx_error'), (2, 'sql_error'), (3, 'nwnx_error')], log_errors.hits(text))
+
     def test_clean_log_passes_and_skips_bot_lines(self):
         code, out = run(log_errors.main, FIX / 'log_pass.txt', '--prefix', 'SMOKE')
         self.assertEqual(code, 0, out)

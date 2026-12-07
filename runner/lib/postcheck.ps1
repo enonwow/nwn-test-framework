@@ -43,11 +43,12 @@ function Test-ShotLines([string]$Out, [string]$Pattern, [string]$BotLog = 'nwcli
 # result lines (also appended to the bot log <Out>/<BotLog> with a [runner hh:mm:ss] prefix); returns @{ Fail; Lines }
 # InputFailed / InputSkipped: sdl batches or bot requests that failed or were skipped (-Clicks dry sends none: 0, 0)
 # BotLog: the log with the bot's lines, nwclientLog1.txt; in server mode the server log slice nwserverLog1.txt
-function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes, [bool]$Touched,
+# Touched: $false / '' = not touched; text (where it tripped, user state) or $true = input_touched_user
+function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes, $Touched,
   [int]$InputFailed = 0, [int]$InputSkipped = 0, [string]$ClientExit = '', [string]$ServerFail = '', [string]$BotLog = 'nwclientLog1.txt') {
   $r = Test-ShotLines $Out $Pattern $BotLog
   $lines = @($r.Line); $fail = $r.Verdict -eq 'FAIL'
-  if ($Touched) { $fail = $true; $lines += 'FAIL input_touched_user: the test client was the foreground window while input was injected' }
+  if ($Touched) { $fail = $true; $lines += 'FAIL input_touched_user: the test client was the foreground window while input was injected' + $(if ($Touched -is [string]) { " ($Touched)" }) }
   if ($InputFailed -or $InputSkipped) { $fail = $true; $lines += "FAIL input_refused: $InputFailed failed, $InputSkipped skipped" }
   if ($ClientExit) { $fail = $true; $lines += "FAIL client_exited: $ClientExit" }
   if ($ServerFail) { $fail = $true; $lines += "FAIL server: $ServerFail" }

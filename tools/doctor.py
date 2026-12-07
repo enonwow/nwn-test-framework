@@ -151,6 +151,10 @@ def items(config_path=None):
     return out
 
 
+CMD_BUILTINS = {'copy', 'move', 'del', 'erase', 'ren', 'rename', 'mkdir', 'md', 'rmdir', 'rd', 'echo', 'type', 'call',
+                'cd', 'pushd', 'popd', 'if', 'for', 'set', 'exit'}
+
+
 def check_server(srv):
     """[(verdict, item, detail)] for the "server" block: commands resolvable, folders and files there, logs readable.
     Runs none of the commands (doctor is read only)."""
@@ -159,8 +163,14 @@ def check_server(srv):
         if key in srv:
             words = shlex.split(srv[key], posix=False)
             first = words[0].strip('"') if words else ''
+            if first.lower() in CMD_BUILTINS:   # runs inside cmd.exe /c, no file to find
+                out.append(('PASS', f'server.{key}', f'{first} is a cmd.exe built-in'))
+                continue
             ok = bool(first) and (Path(first).is_file() or shutil.which(first))
             out.append(('PASS' if ok else 'FAIL', f'server.{key}', f'{first} {"found" if ok else "not found"}'))
+    if 'start' in srv and 'status' not in srv:
+        out.append(('WARN', 'server.status', 'start without status: the runner cannot see a running server and '
+                                             'starts one on every run'))
     for key in ('module_dir', 'database_dir'):
         if key in srv:
             ok = Path(srv[key]).is_dir()

@@ -77,6 +77,9 @@ def main(argv):
         del args[at:at + 2]
     root = Path(args[0]) if args else Path(__file__).resolve().parents[1]
     files = repo_files(root)
+    if not files:   # a gate that scanned nothing must not pass (wrong root, --help)
+        print(f'SCAN FAIL no files under {root}')
+        return 2
     findings = [(name, line, rule) for name in files for line, rule in scan_file(root, name, deny)]
     for name, line, rule in findings:
         print(f'SCAN FAIL {name}:{line}: {rule}')

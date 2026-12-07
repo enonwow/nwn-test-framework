@@ -74,18 +74,50 @@ class Config(TmpCase):
         full = dict(srv, host_command='hostname', status='st', start='go', stop='halt', ready_regex='Module loaded',
                     ready_timeout=600, module_dir='C:/srv/modules', module_name='test_mod', database_dir='C:/srv/database',
                     password='', character='C:/pc.bic', player_name='bot_1')
-        for good in (srv, full, dict(srv, deploy='copy {mod} x')):
+        run = dict(srv, start='go', stop='halt', ready_regex='Module loaded')
+        for good in (srv, full, dict(run, deploy='copy {mod} x')):
             self.assertIn('server', config.load(self.write(dict(GOOD, server=good))))
         bad = {'address': dict(srv, address='127.0.0.1'), 'logs': dict(srv, logs=[]), 'colour': dict(srv, colour='x'),
                'ready_regex': dict(srv, start='go'), 'ready_timeout': dict(srv, ready_timeout='9'),
-               'module_dir': dict(srv, module_dir='C:/m'), 'module_name': dict(srv, module_dir='m', module_name='a b'),
-               'deploy': dict(srv, deploy='copy x'), 'password': dict(srv, password='a b'), 'stop': dict(srv, stop=' '), 'player_name': dict(srv, player_name='a b'),
+               'module_dir': dict(run, module_dir='C:/m'), 'module_name': dict(run, module_dir='m', module_name='a b'),
+               'deploy': dict(run, deploy='copy x'), 'password': dict(srv, password='a b'), 'stop': dict(srv, stop=' '), 'player_name': dict(srv, player_name='a b'),
                'block': []}
         for key, block in bad.items():
             with self.assertRaisesRegex(config.ConfigError, f'invalid: server.{key}'):
                 config.load(self.write(dict(GOOD, server=block)))
         with self.assertRaisesRegex(config.ConfigError, 'invalid: server.ready_regex: not a regex'):
             config.load(self.write(dict(GOOD, server=dict(srv, ready_regex='('))))
+
+    # FAILS WHEN: a start without stop (a started server left running), a deploy or module copy without start (never
+    # deployed), a ready_regex that matches empty text or uses Python-only (?P<..>) is accepted, or a relative server
+    # path is not taken from the config file's folder
+    def test_server_block_review_gaps(self):
+        srv = {'address': '127.0.0.1:5121', 'logs': ['logs/a.txt', 'C:/srv/b.txt']}
+        run = dict(srv, start='go', stop='halt', ready_regex='Module loaded')
+        bad = {'stop': dict(srv, start='go', ready_regex='M'), 'deploy': dict(srv, deploy='copy {mod} x'),
+               'module_dir': dict(srv, module_dir='m', module_name='t'), 'module_name': dict(srv, module_name='t')}
+        for key, block in bad.items():
+            with self.assertRaisesRegex(config.ConfigError, f'invalid: server.{key}'):
+                config.load(self.write(dict(GOOD, server=block)))
+        for rx in ('.*', '^', 'a|', '(?P<x>Module)'):
+            with self.assertRaisesRegex(config.ConfigError, 'invalid: server.ready_regex'):
+                config.load(self.write(dict(GOOD, server=dict(run, ready_regex=rx))))
+        got = config.load(self.write(dict(GOOD, server=dict(run, module_dir='mods', module_name='t', cdkey='k.ini',
+                                                            database_dir='//host/db', character='pc.bic'))))['server']
+        self.assertEqual(got['logs'], [str((self.tmp / 'logs/a.txt').resolve()), 'C:/srv/b.txt'])
+        self.assertEqual([got['module_dir'], got['cdkey'], got['character']],
+                         [str((self.tmp / n).resolve()) for n in ('mods', 'k.ini', 'pc.bic')])
+        self.assertEqual(got['database_dir'], '//host/db')
+
+    # FAILS WHEN: the config printout shows the server password or the CD key file path
+    def test_printout_masks_secrets(self):
+        srv = {'address': '127.0.0.1:5121', 'logs': ['C:/a.txt'], 'password': 'pw-SECRET', 'cdkey': 'C:/keys/KEYFILE.ini'}
+        code, out = quiet(config.main, '--config', self.write(dict(GOOD, server=srv)))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('SECRET', out)
+        self.assertNotIn('KEYFILE', out)
+        self.assertEqual(json.loads(out)['server']['password'], '***')
+        self.assertEqual(json.loads(out)['server']['cdkey'], 'set')
 
 
 class ErfGff(TmpCase):
@@ -153,7 +185,10 @@ class MakeTestMod(TmpCase):
         boot = mod.find('st_boot', 2009).decode()
         self.assertLess(boot.index('"orig_enter"'), boot.index('"my_bot"'))
         # FAILS WHEN: st_boot does not log the entry marker before anything else (server mode waits for it)
-        self.assertLess(boot.index('WriteTimestampedLogEntry("NWNTF client entered")'), boot.index('"orig_enter"'))
+        bid = (out.parent / 'test.mod.id').read_text(encoding='ascii').strip()
+        self.assertRegex(bid, r'^[0-9a-f]{12}$')
+        self.assertIn(f'id={bid}', text)
+        self.assertLess(boot.index(f'WriteTimestampedLogEntry("NWNTF client entered {bid}")'), boot.index('"orig_enter"'))
         for name in ('st_boot', 'my_bot'):
             self.assertIsNotNone(mod.find(name, 2010), name)
         self.assertIsNone(mod.find('st_core', 2010))   # include-only files are not compiled
@@ -164,6 +199,20 @@ class MakeTestMod(TmpCase):
         code, text, out = self.build(on_enter='')
         self.assertEqual(code, 0, text)
         self.assertEqual(erf.read(out).find('st_boot', 2009).decode().count('ExecuteScript'), 1)
+
+    # FAILS WHEN: two test copies made from other bot sources get the same build id (a server running the old copy
+    # would pass as the new one), the same sources get another id, or a failed build leaves an old <out>.id behind
+    def test_build_id_per_build(self):
+        ids = []
+        for text in (b'void main() { }\n', b'void main() { }\n', b'void main() { int i; }\n'):
+            code, out_text, out = self.build(bot_text=text)
+            self.assertEqual(code, 0, out_text)
+            ids.append(Path(str(out) + '.id').read_text(encoding='ascii').strip())
+        self.assertEqual(ids[0], ids[1])
+        self.assertNotEqual(ids[1], ids[2])
+        code, _, out = self.build(bot_text=b'void main() { nope; }\n')
+        self.assertEqual(code, 1)
+        self.assertFalse(Path(str(out) + '.id').exists())
 
     def test_compile_error_fails(self):
         code, text, out = self.build(bot_text=b'void main() { nope; }\n')
@@ -241,4 +290,11 @@ class Doctor(TmpCase):
         got = {(item, verdict) for verdict, item, _ in doctor.check_server(srv)}
         self.assertEqual({('server.start', 'PASS'), ('server.stop', 'FAIL'), ('server.module_dir', 'PASS'),
                           ('server.database_dir', 'FAIL'), ('server.character', 'FAIL'), ('server.cdkey', 'PASS'), ('server.logs', 'PASS'),
-                          ('server.logs', 'WARN')}, got)
+                          ('server.logs', 'WARN'), ('server.status', 'WARN')}, got)
+
+    # FAILS WHEN: a deploy or other command line that starts with a cmd.exe built-in (copy, move, del) FAILs as not found
+    def test_server_cmd_builtins(self):
+        srv = {'address': 'h:1', 'logs': [], 'status': 'exit /b 1', 'deploy': 'copy /y "{mod}" x.mod', 'stop': 'del x.pid',
+               'start': 'move a b'}
+        got = {(item, verdict) for verdict, item, _ in doctor.check_server(srv)}
+        self.assertEqual({('server.status', 'PASS'), ('server.deploy', 'PASS'), ('server.stop', 'PASS'), ('server.start', 'PASS')}, got)
