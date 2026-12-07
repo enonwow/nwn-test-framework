@@ -145,6 +145,9 @@ def server_problem(srv):
         return 'player_name: want letters, digits, _ . - (at most 32)'
     if re.search(r'[\s"]', srv.get('password', '')):
         return 'password: no spaces or quotes (it goes on the client command line)'
+    for key, value in [(k, srv[k]) for k in SERVER_PATHS if k in srv] + [('logs', s) for s in logs]:
+        if re.match(r'[\\/](?![\\/])', value):
+            return f'{key}: one leading slash is not a full path (want C:/..., //host/share/... or relative to this file)'
     return ''
 
 

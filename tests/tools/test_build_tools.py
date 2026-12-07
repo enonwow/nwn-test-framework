@@ -88,14 +88,14 @@ class Config(TmpCase):
         with self.assertRaisesRegex(config.ConfigError, 'invalid: server.ready_regex: not a regex'):
             config.load(self.write(dict(GOOD, server=dict(srv, ready_regex='('))))
 
-    # FAILS WHEN: a start without stop (a started server left running), a deploy or module copy without start (never
-    # deployed), a ready_regex that matches empty text or uses Python-only (?P<..>) is accepted, or a relative server
-    # path is not taken from the config file's folder
+    # FAILS WHEN: a start without stop, a deploy or module copy without start, a ready_regex that matches empty text or
+    # uses (?P<..>), or a path with one leading slash is accepted; or a relative path is not taken from the config folder
     def test_server_block_review_gaps(self):
         srv = {'address': '127.0.0.1:5121', 'logs': ['logs/a.txt', 'C:/srv/b.txt']}
         run = dict(srv, start='go', stop='halt', ready_regex='Module loaded')
         bad = {'stop': dict(srv, start='go', ready_regex='M'), 'deploy': dict(srv, deploy='copy {mod} x'),
-               'module_dir': dict(srv, module_dir='m', module_name='t'), 'module_name': dict(srv, module_name='t')}
+               'module_dir': dict(srv, module_dir='m', module_name='t'), 'module_name': dict(srv, module_name='t'),
+               'logs': dict(srv, logs=['/a']), 'cdkey': dict(srv, cdkey=chr(92) + 'host/k')}
         for key, block in bad.items():
             with self.assertRaisesRegex(config.ConfigError, f'invalid: server.{key}'):
                 config.load(self.write(dict(GOOD, server=block)))
