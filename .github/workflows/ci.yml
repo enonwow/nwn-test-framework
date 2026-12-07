@@ -12,3 +12,4 @@ jobs:
       - run: python tools/size_check.py
       - run: python tools/secret_scan.py
       - run: python -m unittest discover tests -v
+      - run: powershell -ExecutionPolicy Bypass -File tests/runner/run_tests.ps1

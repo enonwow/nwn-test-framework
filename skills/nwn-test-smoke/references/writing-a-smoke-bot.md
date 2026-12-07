@@ -74,5 +74,5 @@ client loaded, not from a literal copied from the code. Run with `-Tlk <name>` a
 ## Timing and limits
 
 - At least 1 s between pixel codes (`StShot`, `StDone`).
-- No first code within 120 s ends the run; the default `-Timeout` is 300 s.
+- No first code within 120 s (or an explicit `-Timeout`) ends the run; the default `-Timeout` is 300 s.
 - At most 42 shots per run.

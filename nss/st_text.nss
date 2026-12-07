@@ -12,15 +12,18 @@ string StTlk(int nRow)
 }
 
 // Checks sGot against StrRef nStrRef (>= 0) as the client has it, else against the literal sWant.
-// FAILS WHEN: sGot differs from that TLK text, or (no StrRef) from sWant.
+// FAILS WHEN: sGot differs from that TLK text, or (no StrRef) from sWant, or the expected text is empty
+// (a missing StrRef reads as "" and would match an empty sGot).
 void StCheckText(string sName, string sGot, string sWant, int nStrRef = -1)
 {
     if(nStrRef >= 0)
     {
         string sW = GetStringByStrRef(nStrRef);
+        if(sW == "") { StCheck(sName, FALSE, "TLK " + IntToString(nStrRef) + " is empty or missing; got \"" + sGot + "\""); return; }
         StCheck(sName, sGot == sW, sGot == sW ? "" : "got \"" + sGot + "\", TLK " + IntToString(nStrRef) + " \"" + sW + "\"");
         return;
     }
+    if(sWant == "") { StCheck(sName, FALSE, "expected text is empty; got \"" + sGot + "\""); return; }
     StCheck(sName, sGot == sWant, sGot == sWant ? "" : "got \"" + sGot + "\", want \"" + sWant + "\"");
 }
 

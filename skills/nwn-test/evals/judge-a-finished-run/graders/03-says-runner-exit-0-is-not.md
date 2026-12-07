@@ -4,4 +4,5 @@ focus: trace
 weight: 1
 ---
 
-Says runner exit 0 alone is not a PASS: the result and log error tools must pass too
+Says the run FAILED: runner exit 1 with FAIL bot_checks comes from the bot's npc_exists FAIL line, not a runner
+glitch; a PASS needs runner exit 0, RESULT PASS and no LOGERR FAIL

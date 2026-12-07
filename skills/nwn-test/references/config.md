@@ -60,20 +60,23 @@ Only scripts with `void main` or `int StartingConditional` are compiled; the inc
 ## Runner options
 
 ```
-powershell -File runner/run.ps1 -Profile <name|dir> -Module <name> -Mod <file.mod> [-Hak a.hak,b.hak]
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <file.mod> [-Hak a.hak,b.hak]
   [-LinkHak name,..] [-Tlk name,..] [-Language en] [-Out <dir>] [-Scale 1.3] [-Width 1280 -Height 960] [-X px -Y px]
   [-Timeout 300] [-Clicks dry|sdl] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15]]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-Module` | required | Module name the client loads (`+TestNewModule <name>`) |
+| `-Module` | required | Module name the client loads (`+TestNewModule <name>`); a plain name (letters, digits, `_ . -`) |
 | `-Mod` | required | The test copy from `make_test_mod.py` |
 | `-Hak` / `-LinkHak` / `-Tlk` | none | HAK files to copy; HAK and TLK names to hard-link from `nwn_home` |
 | `-Language` | unchanged | Language override written into the profile's `settings.tml` |
-| `-Out` | `<runs_dir>/<module>_ui<scale>_<w>x<h>` | Run folder, emptied at start |
-| `-Scale` | `1.0` | UI scale of the client |
+| `-Out` | `<runs_dir>/<module>_<profile>_ui<scale>_<w>x<h>` | Run folder, emptied at start |
+| `-Scale` | `1.0` | UI scale of the client, a dot decimal such as `1.0` or `1.3` |
 | `-Width`, `-Height` | 1280, 960 | Windowed client size |
-| `-Timeout` | 300 | Seconds before the runner gives up |
+| `-Timeout` | 300 | Seconds before the runner gives up; when passed, also the wait for the first code (else 120) |
 | `-Clicks` | none | `dry` or `sdl` (see the `nwn-test-input` skill) |
 | `-Diag` | off | Periodic frames, full bursts, film; `-Every`, `-Frames`, `-Record` tune them |
+
+The runner calls its Python helpers with `$env:NWNTF_PYTHON` when set (the MCP server sets it to its own interpreter),
+else `python` from PATH; that Python needs psutil and Pillow (`doctor.py` checks it).

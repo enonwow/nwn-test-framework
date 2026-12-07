@@ -2,9 +2,10 @@
 .SYNOPSIS
 Runs the capability suite once and writes skills/nwn-test/references/capabilities.md.
 .DESCRIPTION
-powershell -File suites/capability/run_suite.ps1 -Module <src.mod> [-Clicks sdl|dry] [-Profile capability] [-Timeout 600]
-Builds the test copy (tools/make_test_mod.py), runs runner/run.ps1 once, judges it with tools/result_from_log.py,
-then writes the matrix with gen_caps.py. The run-level rows come from the runner output of this same run.
+powershell -ExecutionPolicy Bypass -File suites/capability/run_suite.ps1 -Module <src.mod> [-Clicks sdl|dry] [-Profile capability] [-Timeout 600]
+Builds the test copy (tools/make_test_mod.py) into <runs_dir>\mods\cap.mod, runs runner/run.ps1 once, judges it with
+tools/result_from_log.py, then writes the matrix with gen_caps.py. Only -Clicks sdl writes the committed
+capabilities.md; a dry run writes capabilities.md into its run folder. The run-level rows come from the runner output of this same run.
 Uses only the framework's public interface. Exit 0 when nothing failed (build, runner, bot checks, generator).
 #>
 param(
@@ -14,7 +15,9 @@ param(
   [int]$Timeout = 600
 )
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$mod = Join-Path $repo 'runs\mods\cap.mod'
+$cfgJson = & python -B (Join-Path $repo 'tools\config.py')
+if ($LASTEXITCODE -ne 0) { "SUITE FAIL config: $cfgJson"; exit 1 }
+$mod = Join-Path ((($cfgJson -join "`n") | ConvertFrom-Json).runs_dir) 'mods\cap.mod'
 New-Item -ItemType Directory -Force (Split-Path -Parent $mod) | Out-Null
 
 $bots = @(Get-ChildItem (Join-Path $PSScriptRoot '*.nss') | ForEach-Object { '--bot'; $_.FullName })
@@ -48,7 +51,7 @@ $rows = @(
     else { 'run_no_peripherals=PASS:sdl input only, no input_touched_user' })
 )
 $runArgs = @($rows | ForEach-Object { '--run'; $_ })
-$caps = Join-Path $repo 'skills\nwn-test\references\capabilities.md'
+$caps = if ($Clicks -eq 'sdl') { Join-Path $repo 'skills\nwn-test\references\capabilities.md' } else { Join-Path $outDir 'capabilities.md' }
 & python -B (Join-Path $PSScriptRoot 'gen_caps.py') $log --exe-sha $sha --out $caps @runArgs
 $genExit = $LASTEXITCODE
 

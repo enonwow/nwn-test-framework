@@ -89,6 +89,24 @@ class AnalysisCheck(Base):
         code, out = self.check(ANALYSIS.replace('FAIL: none', 'FAIL: SMOKE FAIL a; RESULT FAIL checks=2 fail=1'))
         self.assertEqual(code, 0, out)
 
+    # FAILS WHEN: "FAIL: none" passes while result.txt says PASS but the runner appended a FAIL line,
+    # a POSTCHECK FAIL, or log_errors.py finds a script error (the bot's own quoting lines do not count)
+    def test_runner_and_logerr_lines(self):
+        log = self.tmp / 'nwclientLog1.txt'
+        log.write_text('[10:00] SMOKE PASS a | Script error: quoted by the bot\n'
+                       '[runner 10:01] POSTCHECK FAIL missing_shots: sig_2\n[runner 10:01] FAIL input_refused: 1 failed, 0 skipped\n')
+        code, out = self.check(ANALYSIS)
+        self.assertEqual(code, 1)
+        self.assertIn('does not name missing_shots', out)
+        self.assertIn('does not name input_refused', out)
+        self.assertNotIn('LOGERR', out)
+        (self.tmp / 'nwengineLog.txt').write_text('[10:00] Script st_boot, OID: 1, ERROR: TOO MANY INSTRUCTIONS\n')
+        code, out = self.check(ANALYSIS.replace('FAIL: none', 'FAIL: POSTCHECK FAIL missing_shots; FAIL input_refused'))
+        self.assertEqual(code, 1)
+        self.assertIn('does not quote "LOGERR FAIL"', out)
+        code, out = self.check(ANALYSIS.replace('FAIL: none', 'FAIL: missing_shots; input_refused; LOGERR FAIL 1: too_many_instructions'))
+        self.assertEqual(code, 0, out)
+
     # FAILS WHEN: a table verdict naming a defect that is not in ## Defects passes
     def test_unknown_defect(self):
         code, out = self.check(ANALYSIS.replace('| popup closed | ok |', '| popup closed | D2 |'))

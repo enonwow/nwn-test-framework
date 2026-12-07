@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / 'tests' / 'fixtures'
@@ -55,7 +56,27 @@ class Server(unittest.TestCase):
         self.assertTrue(nwntf_mcp.run_status('r').startswith('RUN UNKNOWN'))
         (self.runs / 'r.runner.log').write_text('client started\n', encoding='utf-8')
         self.assertTrue(nwntf_mcp.run_status('r').startswith('RUN RUNNING'))
-        self.assertTrue(nwntf_mcp.run_start('r', 'x.mod').startswith('RUN BUSY'))
+        self.assertTrue(nwntf_mcp.run_start('r', str(self.runs / 'x.mod')).startswith('RUN BUSY'))
+
+    # FAILS WHEN: run name mods/qualify (the runner would empty built modules) or a relative path is accepted
+    def test_reserved_names_and_relative_paths(self):
+        for bad in ('mods', 'MODS', 'qualify'):
+            with self.assertRaises(nwntf_mcp.ToolError):
+                nwntf_mcp.run_start(bad, str(self.runs / 'x.mod'))
+        with self.assertRaises(nwntf_mcp.ToolError) as caught:
+            nwntf_mcp.run_start('r', 'x.mod')
+        self.assertIn('absolute path', str(caught.exception))
+        for module, bots in (('src.mod', [str(self.runs / 'b.nss')]), (str(self.runs / 'src.mod'), ['b.nss'])):
+            with self.assertRaises(nwntf_mcp.ToolError):
+                nwntf_mcp.build_test_module(module, bots, 'b', 'm')
+
+    # FAILS WHEN: the runner process does not get NWNTF_PYTHON = the server's own interpreter
+    def test_runner_gets_python(self):
+        with mock.patch.object(nwntf_mcp.subprocess, 'Popen') as popen, mock.patch.object(nwntf_mcp.threading, 'Thread'):
+            self.assertTrue(nwntf_mcp.run_start('r2', str(self.runs / 'x.mod')).startswith('RUN STARTED'))
+        popen.call_args.kwargs['stdout'].close()
+        self.assertEqual(sys.executable, popen.call_args.kwargs['env']['NWNTF_PYTHON'])
+        self.assertIn(str(self.runs / 'r2'), popen.call_args.args[0])
 
     # FAILS WHEN: the verdict is PASS although the bot failed, the runner failed or the log has a script error
     def test_verdict(self):

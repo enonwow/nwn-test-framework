@@ -29,11 +29,21 @@ It is the preferred way to run a test; the command lines stay as the contract un
 | Environment | `nwntf.json`, `tools/config.py`, `tools/doctor.py`, `runner/lib/profile.ps1` | Config keys, monitor, game exe; one isolated profile per run with a lock file. `doctor.py` is read only; `qualify.py` admits a game build for input after one passing `-Clicks sdl` run. |
 | Runner | `runner/run.ps1` | The only component that starts and stops the game client. Places the window, reads pixel codes, calls Capture and the Input Injector, copies logs, exits 0 (done signalled, every shot has a frame) or 1. |
 | Capture | `runner/lib/signal.ps1`, `runner/lib/win32.ps1` | PrintWindow of the client area: `sig_<code>.png`, bursts, periodic frames, film via ffmpeg. No input APIs. |
-| Input Injector | `input/` (`sdl_input.py`, `own_child.py`, `own_virtual_sdl.py`, `sdl_*.py`) | The only component that touches game input: SDL events into the queue of the runner's own client, after identity, policy, monitor, size and exe-hash guards. Called once per action with JSON on stdin; answers one JSON line. |
+| Input Injector | `input/` (`sdl_input.py`, `own_child.py`, `own_virtual_sdl.py`, `sdl_*.py`) | The only component that touches game input: SDL events into the queue of the runner's own client, after identity, policy, monitor, size and exe-hash guards; it reads `nwntf.json` itself and admits only a client whose real command line has `-userdirectory` under `profiles_dir` and whose exe sha256 is qualified. Called once per action with JSON on stdin; answers one JSON line. |
 | Results | `tools/result_from_log.py`, `runner/lib/postcheck.ps1` | `result.txt` and `RESULT PASS\|FAIL` from the bot lines; runner postcheck lines `POSTCHECK`, `FAIL runner_done`, `FAIL input_touched_user`. |
 | Checks | `tools/log_errors.py`, `tools/shots_check.py`, `tools/click_marks.py` | Engine and script errors in logs; every shot line has its frame; click points drawn on shots. |
 
 Gates for the repository itself: `tools/size_check.py`, `tools/secret_scan.py`, `tests/`.
+
+## Limits
+
+- The client loads the module single-player with `+TestNewModule`: a module that needs NWNX, a database or a
+  server (persistent world) will not load or will not run its server scripts.
+- Profile state persists between runs on the same profile (`database/` campaign DBs, `localvault/`, `servervault/`);
+  use a fresh profile name for a clean start.
+- `-LinkHak` / `-Tlk` hard-link from `nwn_home`: the profiles folder must be on the same volume as `nwn_home`.
+- Parallel runs need different profiles (one lock per profile); the default run folder includes the profile name.
+- Runner and injector are DPI-unaware; a test monitor scaled above 100% is untested (`doctor.py` warns).
 
 ## Dependency rules
 

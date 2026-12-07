@@ -76,9 +76,10 @@ void main()
     DelayCommand(10.0, ToggleCheck());
     DelayCommand(13.0, CheckCheck());
     DelayCommand(15.0, TypeText());
-    // the runner sends a typing request as ~15 event batches (click, End, 12 x Backspace, text): wait longer
-    DelayCommand(25.0, CheckText("text_typed", NUIEX_TEXT));
-    DelayCommand(27.0, PressBackspace());
-    DelayCommand(31.0, CheckText("key_backspace", GetStringLeft(NUIEX_TEXT, GetStringLength(NUIEX_TEXT) - 1)));
-    DelayCommand(33.0, StDone());
+    // the runner sends a typing request as ~15 event batches (click, End, 12 x Backspace, text); measured
+    // 8.4-8.7 s on a real PC, so wait 20 s before checking
+    DelayCommand(35.0, CheckText("text_typed", NUIEX_TEXT));
+    DelayCommand(37.0, PressBackspace());
+    DelayCommand(41.0, CheckText("key_backspace", GetStringLeft(NUIEX_TEXT, GetStringLength(NUIEX_TEXT) - 1)));
+    DelayCommand(43.0, StDone());
 }

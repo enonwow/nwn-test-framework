@@ -1,17 +1,14 @@
-"""Request validation, event encoding, hold schedule, entry protocol and placement guards of input/."""
+"""Request validation, event encoding, hold schedule and entry protocol of input/."""
 import contextlib
 import io
 import json
 import struct
 import unittest
-import unittest.mock
 
-from ._support import snap
+from . import _support  # noqa: F401  (puts input/ on sys.path)
 import own_child  # noqa: E402
-import own_placement  # noqa: E402
 import sdl_events  # noqa: E402
 import sdl_input  # noqa: E402
-from nwn_windows import NwnWindowsInputFailure  # noqa: E402
 
 
 def req(**kw):
@@ -114,42 +111,11 @@ class HoldSchedule(unittest.TestCase):
 
 
 class EntryProtocol(unittest.TestCase):
-    # FAILS WHEN: the entry accepts an unknown argument or a mutating request through the read-only env path
+    # FAILS WHEN: the entry accepts an unknown argument (including the removed --guard-env path)
     def test_unknown_argument(self):
-        out, code = own_child.run(['--other'], lambda: b'')
-        self.assertEqual((1, 'unknown_helper_argument', None), (code, out['error'], out['submitted']))
-
-    def test_guard_env_is_read_only(self):
-        with unittest.mock.patch.dict('os.environ', {own_child.GUARD_ENV: json.dumps({'mode': 'virtual_sdl'})}):
-            out, code = own_child.run(['--guard-env'], lambda: b'')
-        self.assertEqual((1, 'force_guard_must_be_read_only', False), (code, out['error'], out['submitted']))
-
-
-class Placement(unittest.TestCase):
-    # FAILS WHEN: placement accepts a missing monitor, or the primary monitor without allow_primary_placement
-    def place(self, primary, **p):
-        info = lambda _pl, _t: {'primary': primary, 'work_area': (0, 0, 1920, 1040)}  # noqa: E731
-        s = snap(primary=primary)
-
-        class Atom:
-            def place(self, *_a):
-                return {'changes_window_size': False}
-        return own_placement.place_owned_window(dict({'record': {}}, **p), s, None, lambda _p, _pr: s, Atom(), info)
-
-    def code(self, primary, **p):
-        with self.assertRaises(NwnWindowsInputFailure) as cm:
-            self.place(primary, **p)
-        return str(cm.exception), cm.exception.submitted
-
-    def test_rejects(self):
-        self.assertEqual(('only_configured_monitors_allowed', False), self.code(False))
-        self.assertEqual(('own_child_primary_placement_not_authorized', False), self.code(True, target_monitor='\\\\.\\DISPLAY1'))
-        self.assertEqual(('own_child_primary_placement_policy_invalid', False),
-                         self.code(True, target_monitor='\\\\.\\DISPLAY1', allow_primary_placement=1))
-
-    def test_primary_allowed(self):
-        _, receipt = self.place(True, target_monitor='\\\\.\\DISPLAY1', allow_primary_placement=True)
-        self.assertTrue(receipt['target_monitor_primary'])
+        for argv in (['--other'], ['--guard-env']):
+            out, code = own_child.run(argv, lambda: b'')
+            self.assertEqual((1, 'unknown_helper_argument', None), (code, out['error'], out['submitted']))
 
 
 if __name__ == '__main__':

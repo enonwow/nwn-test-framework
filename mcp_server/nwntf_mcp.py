@@ -29,12 +29,26 @@ except ImportError:   # mcp 1.x
 
 NAME = re.compile(r'[\w.-]+')
 EXIT_LINE = 'RUNNER EXIT '
+RESERVED = ('mods', 'qualify')   # runs_dir subfolders of build_test_module and tools/qualify.py
 server = MCPServer('nwn-test-framework')
 
 
 def _name(value, what='name'):
     if not NAME.fullmatch(value or '') or set(value) == {'.'}:
         raise ToolError(f'{what} must be a plain folder or file name (letters, digits, _ . -): {value!r}')
+    return value
+
+
+def _run_name(value):
+    if _name(value, 'run name').lower() in RESERVED:
+        raise ToolError(f'run name {value!r} is reserved: runs_dir\\{value} holds built modules or qualify runs')
+    return value
+
+
+def _abs(value, what):
+    """The server's cwd is the clone, not the caller's folder: a relative path would point elsewhere."""
+    if not Path(value or '').is_absolute():
+        raise ToolError(f'{what} must be an absolute path (the server runs in {ROOT}): {value!r}')
     return value
 
 
@@ -74,13 +88,13 @@ def doctor() -> str:
 
 @server.tool()
 def build_test_module(module: str, bots: list[str], entry: str, name: str) -> str:
-    """Build a test copy of a module with bot scripts hooked on client enter. module: path of the source .mod
-    (never modified). bots: paths of the bot .nss files. entry: resref of the bot script that starts the test.
+    """Build a test copy of a module with bot scripts hooked on client enter. module: absolute path of the source .mod
+    (never modified). bots: absolute paths of the bot .nss files. entry: resref of the bot script that starts the test.
     name: file name of the copy; it is written to <runs_dir>/mods/<name>.mod (the path is in the MAKE PASS line)."""
-    cmd = [ROOT / 'tools' / 'make_test_mod.py', '--module', module, '--entry', entry,
+    cmd = [ROOT / 'tools' / 'make_test_mod.py', '--module', _abs(module, 'module'), '--entry', entry,
            '--out', _runs() / 'mods' / f'{_name(name)}.mod']
     for bot in bots:
-        cmd += ['--bot', bot]
+        cmd += ['--bot', _abs(bot, 'bot')]
     return _cli(*cmd)
 
 
@@ -88,11 +102,13 @@ def build_test_module(module: str, bots: list[str], entry: str, name: str) -> st
 def run_start(name: str, mod: str, clicks: Literal['', 'dry', 'sdl'] = '', scale: str = '1.0', timeout: int = 300,
               profile: str = 'mcp', extra_args: list[str] = []) -> str:
     """Start one game run in the background and return at once; poll run_status(name) until it is finished.
-    name: run name (its folder under runs_dir is emptied first). mod: the test .mod from build_test_module.
+    name: run name (its folder under runs_dir is emptied first; not 'mods' or 'qualify').
+    mod: absolute path of the test .mod from build_test_module.
     clicks: '' (bot steps by script only), 'dry' or 'sdl' (real input into the client's own event queue).
     extra_args: further runner/run.ps1 parameters, e.g. ['-Hak', 'a.hak', '-Width', '1920']."""
     runs = _runs()
-    log = runs / f'{_name(name)}.runner.log'
+    log = runs / f'{_run_name(name)}.runner.log'
+    _abs(mod, 'mod')
     if log.is_file() and EXIT_LINE not in log.read_text(encoding='utf-8', errors='replace'):
         return f'RUN BUSY {name}: still running (see run_status)'
     cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'runner' / 'run.ps1'),
@@ -100,7 +116,8 @@ def run_start(name: str, mod: str, clicks: Literal['', 'dry', 'sdl'] = '', scale
            '-Scale', scale, '-Timeout', str(timeout), *(['-Clicks', clicks] if clicks else []), *extra_args]
     runs.mkdir(parents=True, exist_ok=True)
     out = open(log, 'w', encoding='utf-8')
-    proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ROOT)
+    proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ROOT,
+                            env=dict(os.environ, NWNTF_PYTHON=sys.executable))   # the runner's Python helpers use it
 
     def finish():   # shortcut: a server killed mid-run leaves the log without its exit line; start a new run name then
         code = proc.wait()

@@ -2,17 +2,19 @@
 .SYNOPSIS
 Runs one in-game test: an own NWN client on an isolated profile, the bot's pixel codes become shots, exit 0 or 1.
 .DESCRIPTION
-powershell -File runner/run.ps1 -Profile <name|dir> -Module <name> -Mod <file.mod> [-Hak a.hak,b.hak]
+powershell -File runner/run.ps1 -Profile <name> -Module <name> -Mod <file.mod> [-Hak a.hak,b.hak]
   [-LinkHak name,..] [-Tlk name,..] [-Language en] [-Out <dir>] [-Scale 1.3] [-Width 1280 -Height 960] [-X px -Y px]
   [-Timeout 300] [-Clicks dry|sdl] [-SdlPlan plan.json] [-ShotPattern '<regex with (?<code>\d+)>'] [-Diag [-Every 15]]
 Settings come from nwntf.json in the repo root (check with: python tools/doctor.py). A relative -Profile is a name
-under profiles_dir; -Out defaults to runs_dir\<module>_ui<scale>_<w>x<h>. -X/-Y default to the test monitor's work area + 20.
+under profiles_dir; -Out defaults to runs_dir\<module>_<profile>_ui<scale>_<w>x<h>. -X/-Y default to the test monitor's work area + 20.
+-Timeout also bounds the wait for the first code when given (default: stop after 120 s without one). NWNTF_PYTHON = interpreter.
 Pixel code at client (25,25): (255, n*10, 255) n = 1..21 -> sig_<n>.png; (255, n*10, 128) -> sig_1NN.png;
   22 = video film.mp4 (only with -Diag), 23 = burst_<k>.png (one frame without -Diag), 24 = done.
 -Clicks dry: one shot click_<id>_<name>.png per bot request, no input. -Clicks sdl: requests become events in this
   client's own SDL queue (input/sdl_input.py), only for a game exe listed in qualified_exe_sha256 (python tools/qualify.py).
 The user's mouse, keyboard and focus are never used. One run per profile at a time (lock file in the profile).
-Exit 0 = the bot signalled done and every shot line has a frame; otherwise exit 1 with FAIL lines.
+Exit 0 = the bot signalled done, every shot line has a frame and no input request failed or was skipped; otherwise
+  exit 1 with FAIL lines (input_refused, client_exited, runner_done, ...).
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Profile,
@@ -27,6 +29,9 @@ $ErrorActionPreference = 'Stop'
 # powershell -File passes "a,b" as one string
 $Hak = @($Hak -split ',' | Where-Object { $_ }); $LinkHak = @($LinkHak -split ',' | Where-Object { $_ }); $Tlk = @($Tlk -split ',' | Where-Object { $_ })
 foreach ($lib in 'win32', 'profile', 'signal', 'clicks', 'postcheck') { . (Join-Path $PSScriptRoot "lib\$lib.ps1") }
+# the module name goes into the client's command line and the SDL identity record unquoted: one plain word
+if ($Module -notmatch '^[\w.-]+$' -or $Module.Contains('..')) { throw "-Module is a plain module name (letters, digits, _ . -; no spaces, paths or '..'): $Module" }
+if ($Scale -notmatch '^\d(\.\d+)?$') { throw "-Scale is a number like 1.0 or 1.3 (dot, not comma): $Scale" }
 $repo = Split-Path -Parent $PSScriptRoot
 $cfg = Read-NwntfConfig (Join-Path $repo 'nwntf.json')
 $exe = Get-GameExe $cfg
@@ -39,7 +44,7 @@ if ($Y -eq [int]::MinValue) { $Y = $mon.WorkingArea.Y + 20 }
 if ($Profile -notmatch '^[\w.-]+$' -or $Profile -match '^\.+$') { throw "-Profile is a folder name under profiles_dir, not a path: $Profile" }   # never a real game home
 $P = Join-Path $cfg.profiles_dir $Profile
 $P = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($P)   # absolute: nwmain starts in the game folder
-if (-not $Out) { $Out = Join-Path $cfg.runs_dir "$Module`_ui$Scale`_${Width}x$Height" }
+if (-not $Out) { $Out = Join-Path $cfg.runs_dir "$Module`_$Profile`_ui$Scale`_${Width}x$Height" }   # per profile: parallel runs
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)   # .NET Shot() resolves against the process cwd
 $runsRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($cfg.runs_dir).TrimEnd('\') + '\'
 if (-not $Out.StartsWith($runsRoot, [StringComparison]::OrdinalIgnoreCase) -or $Out.Contains('..')) { throw "-Out must be a folder under runs_dir ($runsRoot): the run folder is emptied at start" }
@@ -52,28 +57,28 @@ Add-ProfileContent $P $Module $Mod $Hak $LinkHak $Tlk $cfg.nwn_home
 New-Item -ItemType Directory -Force $Out | Out-Null
 Remove-Item "$Out\*" -Recurse -Force -ErrorAction SilentlyContinue
 $cdb = Initialize-ClickDb $P $Clicks $Out
-
-$fg0 = [HW]::GetForegroundWindow()
-"user foreground before start: $fg0"
-$nwnBin = Split-Path -Parent $exe
-$proc = Get-Process -Id ([HW]::StartNoActivate($exe, "-userdirectory `"$P`" +TestNewModule $Module", $nwnBin))
-"pid $($proc.Id)"
-$t0 = Get-Date
-$sdlN = 0; $sdlFail = 0; $inputTouched = $false; $sdlParked = $false
-if ($Clicks -eq 'sdl') {
-  $sdlStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$sdlN = 0; $sdlFail = 0; $sdlSkip = 0; $inputTouched = $false; $sdlParked = $false; $clientExit = ''; $proc = $null
+if ($Clicks -eq 'sdl') {   # everything that can throw comes before the client starts
+  $plan = if ($SdlPlan) { Get-Content $SdlPlan -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
   $sdlPol = Join-Path $Out 'sdl_policy.json'
   $pol = @{ version = 1; user_dir = $P; executable_sha256 = $sha; monitor = $mon.DeviceName; enabled = $true }
   if ($mon.Primary) { $pol.allow_primary = $true }   # the injector admits the primary monitor only with this key
-  $pol | ConvertTo-Json -Compress | Set-Content $sdlPol -Encoding ASCII
+  $pol | ConvertTo-Json -Compress | Set-Content $sdlPol -Encoding UTF8
   $env:NWNTF_INPUT_POLICY_FILE = $sdlPol
   $sdlChild = Join-Path $repo 'input\sdl_input.py'
-  $plan = if ($SdlPlan) { Get-Content $SdlPlan -Raw | ConvertFrom-Json } else { $null }
 }
+$fg0 = [HW]::GetForegroundWindow()
+"user foreground before start: $fg0"
 $done = $false; $last = 0; $nCodes = 0; $clast = 0
-try {
+$firstLimit = if ($PSBoundParameters.ContainsKey('Timeout')) { $Timeout } else { 120 }   # an explicit -Timeout also waits for the first code
+try {   # the client starts inside the try: any later throw ends in the finally that closes it
+  $proc = Get-Process -Id ([HW]::StartNoActivate($exe, "-userdirectory `"$P`" +TestNewModule $Module", (Split-Path -Parent $exe)))
+  "pid $($proc.Id)"
+  $t0 = Get-Date
+  $sdlStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()   # after the start: the injector checks start <= this <= start + 30 s
   $h = [IntPtr]::Zero
-  for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $proc.Refresh(); $h = $proc.MainWindowHandle }
+  for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero -and -not $proc.HasExited; $i++) { Start-Sleep -Milliseconds 500; $proc.Refresh(); $h = $proc.MainWindowHandle }
+  if ($proc.HasExited) { $clientExit = 'the game client exited before its window appeared'; throw $clientExit }
   if ($h -eq [IntPtr]::Zero) { throw 'no window' }
   [HW]::SetWindowPos($h, [IntPtr]::Zero, $X, $Y, 0, 0, 0x0001 -bor 0x0004 -bor 0x0010) | Out-Null   # NOSIZE|NOZORDER|NOACTIVATE
   $c = New-Object HW+RECT; [HW]::GetClientRect($h, [ref]$c) | Out-Null
@@ -87,25 +92,28 @@ try {
   while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt $Timeout) {
     Start-Sleep -Milliseconds 40
     $el = [int]((Get-Date) - $t0).TotalSeconds
+    if ($proc.HasExited) { $clientExit = "the game client exited after ${el}s, before the bot signalled done"; break }
     if ($Diag -and $el -ge $nextPeriodic) { Save-Frame (Get-FrameName periodic $el) | Out-Null; $nextPeriodic = $el + $Every }   # evidence when no code ever shows
     if ($Clicks -and (Get-Date).Ticks -ge $cnext) { $cnext = (Get-Date).AddMilliseconds(250).Ticks; Invoke-ClickRequests }
     $code = Read-SignalCode
-    if ($last -eq 0 -and $code -le 0 -and $el -gt 120) { "no first signal code within 120 s (signal window not found); stopping instead of waiting for -Timeout"; break }
+    if ($last -eq 0 -and $code -le 0 -and $el -gt $firstLimit) { "no first signal code within $firstLimit s (signal window not found); stopping"; break }
     if ($code -le 0 -or $code -eq $last) { continue }
     Invoke-SignalCode $code $el
   }
   "finished done=$done after $([int]((Get-Date) - $t0).TotalSeconds)s"
 } catch { "ERROR: $_" } finally {
   if ($Clicks -eq 'sdl') { "sdl user before client close: $(Get-UserState)" }
-  $proc.Refresh(); if (-not $proc.HasExited -and $proc.Path -like '*nwmain.exe') { $proc.CloseMainWindow() | Out-Null; Start-Sleep 2; if (-not $proc.HasExited) { $proc.Kill() } }
-  Start-Sleep 3
-  if ($Clicks -eq 'sdl') { "sdl user after client close (exited $($proc.HasExited)): $(Get-UserState)" }
+  if ($proc) {
+    $proc.Refresh(); if (-not $proc.HasExited -and $proc.Path -like '*nwmain.exe') { $proc.CloseMainWindow() | Out-Null; Start-Sleep 2; if (-not $proc.HasExited) { $proc.Kill() } }
+    Start-Sleep 3
+    if ($Clicks -eq 'sdl') { "sdl user after client close (exited $($proc.HasExited)): $(Get-UserState)" }
+  }
   Restore-UiScale $P $one
   Save-ClientLogs $P $Out
   Remove-HakCopies $P $Hak
-  $res = Get-RunResult $Out $ShotPattern $done $nCodes $inputTouched
+  $res = Get-RunResult $Out $ShotPattern $done $nCodes $inputTouched $sdlFail $sdlSkip $clientExit
   $res.Lines
-  if ($Clicks -eq 'sdl') { "sdl: $sdlN batches, $sdlFail failed"; Remove-Item $sdlPol, "$P\.nwntf-input-journal.json" -Force -ErrorAction SilentlyContinue; $env:NWNTF_INPUT_POLICY_FILE = $null }
+  if ($Clicks -eq 'sdl') { "sdl: $sdlN batches, $sdlFail failed, $sdlSkip skipped"; Remove-Item $sdlPol, "$P\.nwntf-input-journal.json" -Force -ErrorAction SilentlyContinue; $env:NWNTF_INPUT_POLICY_FILE = $null }
   Unlock-Profile $lock
   "out $Out"
 }

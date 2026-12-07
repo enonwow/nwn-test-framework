@@ -36,11 +36,11 @@ With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `sca
 parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
 
 ```
-powershell -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.0
-powershell -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.3
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.0
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.3
 ```
 
-Each scale gets its own default run folder (`<module>_ui<scale>_<w>x<h>`). `-Width` / `-Height` set the client size
+Each scale gets its own default run folder (`<module>_<profile>_ui<scale>_<w>x<h>`). `-Width` / `-Height` set the client size
 (default 1280 x 960). Run the scales one after the other on one profile, or in parallel on two profiles.
 
 ## Judge

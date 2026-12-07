@@ -149,6 +149,18 @@ class MakeTestMod(TmpCase):
         self.assertIn('my_bot.nss: ERROR', text)
         self.assertFalse(out.exists())
 
+    # FAILS WHEN: a module script named like a framework library, the bot or st_boot is silently replaced,
+    # or a module that already is a test copy is built again
+    def test_name_collision_refused(self):
+        for taken in ('st_core', 'my_bot'):
+            code, text, out = self.build(on_enter=taken)
+            self.assertEqual(code, 1, text)
+            self.assertIn(f'the module already has a script named {taken}', text)
+            self.assertFalse(out.exists())
+        code, text, _ = self.build(on_enter='st_boot')
+        self.assertEqual(code, 1, text)
+        self.assertIn('already a test copy', text)
+
     def test_mg_report(self):
         def fake_mg(cmd, **kw):
             self.assertEqual(cmd[1:3], ['--json', 'compile'])
@@ -174,8 +186,25 @@ class Doctor(TmpCase):
         self.assertRegex(out.splitlines()[-1], r'^DOCTOR FAIL pass=\d+ warn=\d+ fail=1$')
 
     def test_monitor(self):
-        shown = [('\\\\.\\DISPLAY1', True), ('\\\\.\\DISPLAY2', False)]
+        shown = [('\\\\.\\DISPLAY1', True, 2560, 1440, 100), ('\\\\.\\DISPLAY2', False, 1920, 1080, 100),
+                 ('\\\\.\\DISPLAY3', False, 1280, 720, 150)]
         with mock.patch.object(doctor, 'monitors', return_value=shown):
-            self.assertEqual(doctor.check_monitor('primary')[0], 'WARN')
-            self.assertEqual(doctor.check_monitor('\\\\.\\DISPLAY2')[0], 'PASS')
-            self.assertEqual(doctor.check_monitor('\\\\.\\DISPLAY9')[0], 'FAIL')
+            self.assertEqual([v for v, _ in doctor.check_monitor('primary')], ['WARN'])
+            self.assertEqual([v for v, _ in doctor.check_monitor('\\\\.\\DISPLAY2')], ['PASS'])
+            self.assertEqual([v for v, _ in doctor.check_monitor('\\\\.\\DISPLAY9')], ['FAIL'])
+            # FAILS WHEN: a scaled or too small test monitor gives no WARN
+            lines = doctor.check_monitor('\\\\.\\DISPLAY3')
+        self.assertEqual([v for v, _ in lines], ['PASS', 'WARN', 'WARN'])
+        self.assertIn('display scale 150%', lines[1][1])
+        self.assertIn('1280x720 px is smaller', lines[2][1])
+
+    # FAILS WHEN: a PATH python without psutil/Pillow, or no python on PATH, gives no WARN
+    def test_path_python(self):
+        with mock.patch.object(doctor.shutil, 'which', return_value=None):
+            self.assertEqual(doctor.check_path_python()[0], 'WARN')
+        with mock.patch.object(doctor.shutil, 'which', return_value='py.exe'), \
+                mock.patch.object(doctor, 'answers', return_value=(True, "ModuleNotFoundError: No module named 'psutil'")):
+            self.assertIn('lacks psutil or Pillow', doctor.check_path_python()[1])
+        with mock.patch.object(doctor.shutil, 'which', return_value='py.exe'), \
+                mock.patch.object(doctor, 'answers', return_value=(True, 'ok')):
+            self.assertEqual(doctor.check_path_python()[0], 'PASS')

@@ -13,17 +13,19 @@ filled with one colour; the runner reads the client pixel (25,25) about every 40
 | 23 | (255, 230, 255) | burst: `-Frames` frames (default 40) with `-Diag`, one frame without | `burst_<k>.png`, `burst.log` |
 | 24 | (255, 240, 255) | done: the runner closes the client | none |
 
-- A colour is a code only with R >= 245, G within 2 of a multiple of 10 (and <= 242), and B >= 245 or B in 118..138.
+- Only exact palette colours count: R >= 245, G within 2 of a non-zero multiple of 10 (and <= 242), and B >= 245 or
+  B in 118..138. Any other colour (for example while the signal window fades in) is no code; a new code must read the
+  same twice about 80 ms apart.
 - When the corner pixel is not a code, the runner searches the whole frame for a 3 x 3 grid of the same code colour
   (the engine may place the window elsewhere); code 24 is accepted there only after earlier codes.
 - A code equal to the previous one is ignored: two shots need two different codes (`StShot` does this for you).
 - A code whose `sig_<code>.png` already exists is logged `code <N> again at <s>s ignored (misread pixel)`.
 - The signal square is in the top-left corner of every `sig_*.png`; it is not part of the module's UI.
-- Keep >= 1 s between codes. No first code within 120 s ends the run early.
+- Keep >= 1 s between codes. No first code within 120 s (or within `-Timeout` s when it is passed) ends the run early.
 
 ## Files in the run folder
 
-Default folder: `<runs_dir>/<module>_ui<scale>_<width>x<height>`, emptied at the start of every run.
+Default folder: `<runs_dir>/<module>_<profile>_ui<scale>_<width>x<height>`, emptied at the start of every run.
 
 | File | Written when |
 |---|---|
@@ -40,7 +42,8 @@ Default folder: `<runs_dir>/<module>_ui<scale>_<width>x<height>`, emptied at the
 | `marks/` | written by `tools/click_marks.py` |
 
 Runner result lines (also appended to `nwclientLog1.txt` as `[runner hh:mm:ss] ...`):
-`POSTCHECK PASS|FAIL|SKIP missing_shots: ...`, `FAIL input_touched_user: ...`, `FAIL runner_done: ...`.
+`POSTCHECK PASS|FAIL|SKIP missing_shots: ...`, `FAIL input_touched_user: ...`, `FAIL input_refused: <n> failed, <m> skipped`,
+`FAIL client_exited: ...`, `FAIL runner_done: ...`, `FAIL bot_checks: ...`. Any FAIL line = exit 1.
 
 ## Custom shot lines
 

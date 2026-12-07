@@ -3,6 +3,10 @@
 Policy file (absolute path in NWNTF_INPUT_POLICY_FILE), JSON with exactly these keys:
   version 1, user_dir, executable_sha256, monitor (display device name), enabled true,
   and optionally allow_primary (bool, default false): a primary monitor is admitted only with it.
+  Read as UTF-8 with or without BOM.
+Independent of the caller, the clone's nwntf.json (tools/config.py) decides: the real process command
+line must hold `-userdirectory <dir>` with <dir> under profiles_dir and equal to the policy's user_dir,
+and the exe sha256 must be in qualified_exe_sha256 (or NWNTF_QUALIFY_RUN=1, the one-run qualify path).
 Journal: <profile>/.nwntf-input-journal.json; it refuses a duplicate request id and blocks
 every request after an interrupted one whose outcome is unknown.
 """
@@ -10,10 +14,15 @@ import ctypes as C
 import hashlib
 import json
 import os
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import config  # noqa: E402
+
 POLICY_ENV = 'NWNTF_INPUT_POLICY_FILE'
+QUALIFY_ENV = 'NWNTF_QUALIFY_RUN'
 JOURNAL_NAME = '.nwntf-input-journal.json'
 MUTEX_PREFIX = 'Local\\nwntf-input-'
 POLICY_KEYS = {'version', 'user_dir', 'executable_sha256', 'monitor', 'enabled'}
@@ -31,6 +40,24 @@ def admit_journal(previous, identity, request_id):
         if psutil.pid_exists(previous['identity']['pid']):
             raise ValueError('virtual_sdl_previous_process_must_be_closed')
     return []
+
+
+def admit_identity(snap, sha, policy_user_dir):
+    """Checks the REAL process against nwntf.json, so a caller cannot point the injector at another nwmain."""
+    import psutil
+    try:
+        cfg = config.load()
+    except config.ConfigError:
+        raise ValueError('virtual_sdl_config_unreadable') from None
+    args = psutil.Process(snap.pid).cmdline()
+    dirs = [args[i + 1] for i, a in enumerate(args[:-1]) if a.lower() == '-userdirectory']
+    root = Path(cfg['profiles_dir']).resolve()
+    if len(dirs) != 1 or root not in Path(dirs[0]).resolve().parents:
+        raise ValueError('virtual_sdl_not_a_framework_profile')
+    if not os.path.samefile(dirs[0], policy_user_dir):
+        raise ValueError('virtual_sdl_profile_not_admitted')
+    if sha not in cfg['qualified_exe_sha256'] and os.environ.get(QUALIFY_ENV) != '1':
+        raise ValueError('virtual_sdl_unqualified_executable')
 
 
 def admit_policy(p, snap):
@@ -54,8 +81,10 @@ def admit_policy(p, snap):
     if p['expected_client_size'] != list(snap.window.client_size):
         raise ValueError('virtual_sdl_size_changed')
     data = Path(snap.executable_path).read_bytes()
-    if hashlib.sha256(data).hexdigest() != policy['executable_sha256']:
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != policy['executable_sha256']:
         raise ValueError('virtual_sdl_unqualified_executable')
+    admit_identity(snap, sha, policy['user_dir'])
     return data
 
 

@@ -1,14 +1,13 @@
-"""Act on exactly the game client the runner started: read its state, place its window or queue SDL input.
+"""Act on exactly the game client the runner started: read its state or queue SDL input.
 
 Usage: python own_child.py < request.json     (one JSON request on stdin, at most 64 KiB)
-       python own_child.py --guard-env        (read-only inspect request from NWNTF_OWN_GUARD_JSON)
        python own_child.py --help
-Request: {"mode": "inspect" | "virtual_sdl" | "place", "record": {pid, parentPid, executable, args,
+Request: {"mode": "inspect" | "virtual_sdl", "record": {pid, parentPid, executable, args,
   startedUnixMs, userDir}, optional expected_user_dir / expected_created_at_ns / expected_hwnd /
   expected_monitor; virtual_sdl: request_id, expected_client_size, action (move click drag wheel
-  text key), x, y, to_x/to_y/steps, wheel_x/wheel_y, text, key; place: target_monitor,
-  allow_primary_placement, horizontal_alignment, fit_to_work_area}.
-virtual_sdl also needs NWNTF_INPUT_POLICY_FILE (see sdl_admission.py).
+  text key), x, y, to_x/to_y/steps, wheel_x/wheel_y, text, key}.
+virtual_sdl also needs NWNTF_INPUT_POLICY_FILE and checks the real process against nwntf.json
+(profiles_dir, qualified_exe_sha256; see sdl_admission.py).
 Output: one JSON line {"ok": true, "result": ...} or {"ok": false, "error", "submitted", "receipt"};
 exit code 0 / 1. The user's cursor, keyboard and window focus are never used.
 """
@@ -22,7 +21,6 @@ import psutil  # noqa: E402
 
 from nwn_windows import WindowsNwnProbe, cursor_position, foreground_window  # noqa: E402
 
-GUARD_ENV = 'NWNTF_OWN_GUARD_JSON'
 PROCESS_NAMES = ['nwmain.exe']
 
 
@@ -68,10 +66,7 @@ def main(p):
         return {'before': before, 'after': dump(after), 'input': receipt, 'actionSubmitted': True,
                 'semanticResultVerified': False, 'focusBefore': focus_before, 'focusAfter': foreground_window(),
                 'cursorBefore': cursor_before, 'cursorAfter': cursor_position(), 'scope': 'exact registered child only'}
-    if p['mode'] != 'place': raise ValueError('unknown_native_mode')
-    from own_placement import place_owned_window
-    after, receipt = place_owned_window(p, snap, probe, inspect_identity)
-    return {'before': before, 'after': dump(after), 'placement': receipt}
+    raise ValueError('unknown_native_mode')
 
 
 def run(argv, read_stdin):
@@ -80,12 +75,7 @@ def run(argv, read_stdin):
     virtual_attempted = False
     p = None
     try:
-        if argv == ['--guard-env']:
-            raw = os.environ[GUARD_ENV]
-            if len(raw) > 65536: raise ValueError('own_guard_payload_too_large')
-            p = json.loads(raw)
-            if p['mode'] != 'inspect': raise ValueError('force_guard_must_be_read_only')
-        elif not argv: p = json.loads(read_stdin())
+        if not argv: p = json.loads(read_stdin())
         else: raise ValueError('unknown_helper_argument')
         return {'ok': True, 'result': main(p)}, 0
     except Exception as e:

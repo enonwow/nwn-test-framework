@@ -41,10 +41,14 @@ function Test-ShotLines([string]$Out, [string]$Pattern) {
 }
 
 # result lines (also appended to <Out>/nwclientLog1.txt with a [runner hh:mm:ss] prefix); returns @{ Fail; Lines }
-function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes, [bool]$Touched) {
+# InputFailed / InputSkipped: sdl batches or bot requests that failed or were skipped (-Clicks dry sends none: 0, 0)
+function Get-RunResult([string]$Out, [string]$Pattern, [bool]$Done, [int]$NCodes, [bool]$Touched,
+  [int]$InputFailed = 0, [int]$InputSkipped = 0, [string]$ClientExit = '') {
   $r = Test-ShotLines $Out $Pattern
   $lines = @($r.Line); $fail = $r.Verdict -eq 'FAIL'
   if ($Touched) { $fail = $true; $lines += 'FAIL input_touched_user: the test client was the foreground window while input was injected' }
+  if ($InputFailed -or $InputSkipped) { $fail = $true; $lines += "FAIL input_refused: $InputFailed failed, $InputSkipped skipped" }
+  if ($ClientExit) { $fail = $true; $lines += "FAIL client_exited: $ClientExit" }
   if (-not $Done) { $fail = $true; $lines += "FAIL runner_done: bot did not signal the end (codes read: $NCodes)" }
   $log = Join-Path $Out 'nwclientLog1.txt'
   $botFail = @(if (Test-Path -LiteralPath $log) { [IO.File]::ReadAllLines($log) | Where-Object { ($_ -replace '^\[[^\]]*\] ?', '') -match '^\S+ FAIL \S' } })

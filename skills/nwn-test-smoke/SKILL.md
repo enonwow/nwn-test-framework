@@ -28,7 +28,7 @@ python tools/make_test_mod.py --module <src.mod> --bot <a.nss> [--bot <b.nss> ..
 4. Run it in the framework's own client:
 
 ```
-powershell -File runner/run.ps1 -Profile smoke -Module <name> -Mod <dst.mod>
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile smoke -Module <name> -Mod <dst.mod>
 ```
 
    Add `-Hak a.hak,b.hak` (copied) or `-LinkHak name,..` / `-Tlk name,..` (from `nwn_home`) when the module needs them.

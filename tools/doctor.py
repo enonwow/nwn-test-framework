@@ -2,7 +2,8 @@
 
 Usage: python tools/doctor.py [--config <nwntf.json>]
 Items: config, game exe, exe qualified for input injection, script compiler, Python, Pillow, psutil,
-Windows PowerShell 5.1, ffmpeg (film only), test monitor.
+`python` on PATH with psutil and Pillow, Windows PowerShell 5.1, ffmpeg (film only), test monitor
+(WARN: primary display, display scale not 100%, smaller than 1280x960).
 Output: one "DOCTOR PASS|FAIL|WARN <item>: <detail>" line per item, then
 "DOCTOR PASS|FAIL pass=<n> warn=<n> fail=<n>". WARN does not fail the check.
 Exit code: 0 = no FAIL, 1 = at least one FAIL, 2 = usage error.
@@ -19,9 +20,13 @@ import config  # noqa: E402
 
 
 def monitors():
-    """[(device name, is primary)] of the attached displays (Windows only)."""
+    """[(device name, is primary, width px, height px, scale %)] of the attached displays (Windows only)."""
     import ctypes
     from ctypes import wintypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)   # this process only: real pixels and the real scale
+    except (OSError, AttributeError):
+        pass
 
     class RECT(ctypes.Structure):
         _fields_ = [('left', wintypes.LONG), ('top', wintypes.LONG), ('right', wintypes.LONG), ('bottom', wintypes.LONG)]
@@ -40,7 +45,12 @@ def monitors():
         info = MONITORINFOEXW()
         info.cbSize = ctypes.sizeof(MONITORINFOEXW)
         if user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
-            found.append((info.szDevice, bool(info.dwFlags & 1)))
+            dx, dy, r = wintypes.UINT(96), wintypes.UINT(96), info.rcMonitor
+            try:
+                ctypes.windll.shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dx), ctypes.byref(dy))   # 0 = effective DPI
+            except (OSError, AttributeError):
+                pass
+            found.append((info.szDevice, bool(info.dwFlags & 1), r.right - r.left, r.bottom - r.top, round(dx.value * 100 / 96)))
         return True
 
     user32.EnumDisplayMonitors(None, None, proc(each), 0)
@@ -58,18 +68,34 @@ def answers(cmd, timeout=30):
 
 
 def check_monitor(name):
+    """[(verdict, detail)]: the monitor line, then WARN lines for its scale and size."""
     try:
         found = monitors()
     except (OSError, AttributeError) as exc:
-        return 'FAIL', f'cannot list displays: {exc}'
-    names = ', '.join(n for n, _ in found) or 'none'
-    match = [p for n, p in found if (name == 'primary' and p) or n == name]
+        return [('FAIL', f'cannot list displays: {exc}')]
+    names = ', '.join(m[0] for m in found) or 'none'
+    match = [m for m in found if (name == 'primary' and m[1]) or m[0] == name]
     if not match:
-        return 'FAIL', f"test_monitor '{name}' not found; displays: {names}"
-    if match[0]:
-        return 'WARN', (f"test_monitor '{name}' is the primary display: the user's real mouse over the test window "
-                        'also reaches the game; set a second display such as \\\\.\\DISPLAY2')
-    return 'PASS', f"test_monitor '{name}' found; displays: {names}"
+        return [('FAIL', f"test_monitor '{name}' not found; displays: {names}")]
+    _, primary, width, height, scale = match[0]
+    out = [('WARN', f"test_monitor '{name}' is the primary display: the user's real mouse over the test window "
+                    'also reaches the game; set a second display such as \\\\.\\DISPLAY2') if primary
+           else ('PASS', f"test_monitor '{name}' found; displays: {names}")]
+    if scale != 100:
+        out.append(('WARN', f'display scale {scale}% (not 100%): runner and injector are DPI-unaware; '
+                            'positions and shots may be off (unverified)'))
+    if width < 1280 or height < 960:
+        out.append(('WARN', f'{width}x{height} px is smaller than the default client window 1280x960: pass -Width/-Height'))
+    return out
+
+
+def check_path_python():
+    """The CLI runner calls `python` from PATH: it needs psutil and Pillow too."""
+    exe = shutil.which('python')
+    if not exe:
+        return 'WARN', 'no python on PATH: runner/run.ps1 calls python for clicks and input (set NWNTF_PYTHON or fix PATH)'
+    ok, line = answers([exe, '-c', 'import psutil, PIL; print("ok")'])
+    return ('PASS', exe) if ok and line == 'ok' else ('WARN', f'{exe} lacks psutil or Pillow: {line}')
 
 
 def items(config_path=None):
@@ -103,6 +129,8 @@ def items(config_path=None):
     out.append(('PASS' if v >= (3, 8) else 'FAIL', 'python', f'{v.major}.{v.minor}.{v.micro} (want 3.8 or newer)'))
     for mod, use in (('PIL', 'Pillow: click_marks and shot tools'), ('psutil', 'psutil: process checks')):
         out.append(('PASS' if importlib.util.find_spec(mod) else 'WARN', mod, use))
+    verdict, detail = check_path_python()
+    out.append((verdict, 'path_python', detail))
     ps = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
     if ps.is_file():
         ok, line = answers([str(ps), '-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()'])
@@ -112,8 +140,7 @@ def items(config_path=None):
     ff = shutil.which('ffmpeg')
     out.append(('PASS', 'ffmpeg', ff) if ff else ('WARN', 'ffmpeg', 'not on PATH (needed only for film)'))
     if cfg:
-        verdict, detail = check_monitor(cfg['test_monitor'])
-        out.append((verdict, 'test_monitor', detail))
+        out += [(verdict, 'test_monitor', detail) for verdict, detail in check_monitor(cfg['test_monitor'])]
     return out
 
 

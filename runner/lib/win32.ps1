@@ -36,16 +36,14 @@ public static class HW {
   }
   static int Pal(Color c) {   // exact palette of a code: R,B >= 245 (or B ~128 = page 2) and G = 10 * n within 2
     if (c.R < 245 || c.G > 242) return 0;
-    int n = (c.G + 5) / 10; if (Math.Abs(c.G - n * 10) > 2) return 0;
+    int n = (c.G + 5) / 10; if (n == 0 || Math.Abs(c.G - n * 10) > 2) return 0;
     if (c.B >= 245) return n;
     if (c.B >= 118 && c.B <= 138) return 100 + n;
     return 0;
   }
   public static int Scan(Bitmap b, int dx, int dy, int cw, int ch, int mode) {
-    int cc = Pal(b.GetPixel(dx + 25, dy + 25));
-    if (cc == 0) { Color c = b.GetPixel(dx + 25, dy + 25); if (c.R >= 245 && c.G <= 242) { if (c.B >= 245) return (c.G + 5) / 10; if (c.B >= 118 && c.B <= 138) return 100 + (c.G + 5) / 10; } }
-    else return cc;
-    if (mode == 0) return 0;
+    int cc = Pal(b.GetPixel(dx + 25, dy + 25));   // exact palette only: an in-between colour is no code
+    if (cc != 0 || mode == 0) return cc;
     // whole-frame square search (the engine may centre the signal window); a candidate needs the exact code palette and a
     // 3x3 grid (8 px) of the same colour (loading-screen white or one bright pixel is not a code)
     for (int y = dy; y < dy + ch - 20; y += 12) for (int x = dx; x < dx + cw - 20; x += 12) {

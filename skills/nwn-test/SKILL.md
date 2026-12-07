@@ -55,19 +55,19 @@ Always start a new module with a smoke test; window and input tests build on a b
 |---|---|---|
 | 1. Bot `.nss` ([bot API](references/bot-api.md)) | - | - |
 | 2. Build the test copy | `build_test_module` | `python tools/make_test_mod.py --module <src> --bot <bot.nss> --entry <resref> --out <dst.mod>` |
-| 3. Run | `run_start`, then `run_status` until finished | `powershell -File runner/run.ps1 -Profile <name> -Module <name> -Mod <dst.mod>` |
+| 3. Run | `run_start`, then `run_status` until finished | `powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile <name> -Module <name> -Mod <dst.mod>` |
 | 4. Judge | last line of `run_status`: `VERDICT` | the three commands below, all of them |
 | 5. Look | `run_frame` for every frame | Read every PNG of the run folder |
 
 ```
 python tools/result_from_log.py <out>/nwclientLog1.txt --prefix <PREFIX>
 python tools/log_errors.py <out>/nwclientLog1.txt --prefix <PREFIX>
+python tools/log_errors.py <out>/nwengineLog.txt --prefix <PREFIX>
 python tools/shots_check.py <out> <out>/nwclientLog1.txt --prefix <PREFIX>
 ```
 
-Runner exit 0 means: the bot signalled done, logged no FAIL line and every shot line has a frame. It does not look
-for script errors and does not compare the lines with the SUMMARY; the two tools above do.
-Run `log_errors.py` also on every `nwengineLog*.txt` the runner copied into the run folder.
+Runner exit 0: bot done, no bot FAIL, every shot framed, no input refused, client alive. Script errors and
+SUMMARY: the tools (errors land in `nwengineLog.txt`). [Limits](../../docs/ARCHITECTURE.md#limits).
 Pixel codes and file names: [pixel protocol](references/pixel-protocol.md).
 
 ## Report format

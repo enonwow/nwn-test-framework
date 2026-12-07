@@ -10,10 +10,11 @@ windows, a stock signpost `plc_signpost` and commoner `nw_commale` near the play
 ## Run
 
 ```
-powershell -File suites/capability/run_suite.ps1 -Module <src.mod> [-Clicks sdl|dry] [-Profile capability]
+powershell -ExecutionPolicy Bypass -File suites/capability/run_suite.ps1 -Module <src.mod> [-Clicks sdl|dry] [-Profile capability]
 ```
 
-`-Clicks sdl` (default) needs a qualified game exe (`python tools/qualify.py`). Start with `-Clicks dry` and
+`-Clicks sdl` (default) needs a qualified game exe (`python tools/qualify.py`); only it rewrites the committed matrix
+(a dry run writes `capabilities.md` into its run folder). The test copy goes to `<runs_dir>/mods/cap.mod`. Start with `-Clicks dry` and
 `python tools/click_marks.py <run folder>`: every cross on `marks/sheet.png` must sit on its target. All screen points are
 first guesses for 1280x960 at UI scale 1.0, in one marked constants block per file (`cap_nui`, `cap_world`, `cap_panels`).
 

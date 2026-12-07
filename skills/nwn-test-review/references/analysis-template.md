@@ -6,9 +6,11 @@ Checked by `python tools/analysis_check.py <run folder> [--analysis <file>]`.
 ## Rules
 
 1. First non-empty line:
-   - `FAIL: none` when the last `RESULT` line of `result.txt` is `RESULT PASS`;
-   - `FAIL: <the FAIL lines>` when it is `RESULT FAIL`. Quote the bot's FAIL lines and the `RESULT FAIL ...` line
-     itself, separated by `; `. Also list `LOGERR`, `POSTCHECK` and runner FAIL lines here.
+   - `FAIL: none` only when `result.txt` ends in `RESULT PASS`, the runner appended no `FAIL <code>` /
+     `POSTCHECK FAIL <code>` line to `nwclientLog1.txt` and `tools/log_errors.py` finds nothing in any `nw*Log*.txt`
+     (script errors land in `nwengineLog.txt`);
+   - otherwise `FAIL: <the FAIL lines>`, separated by `; `: the bot's FAIL lines and the `RESULT FAIL ...` line,
+     every runner code (`bot_checks`, `input_refused`, `client_exited`, `missing_shots`, ...) and `LOGERR FAIL ...`.
    - No `result.txt` is a failure: run `tools/result_from_log.py` first.
 2. A run line (free text, not checked): date, module file and sha256, UI scale, client size, `-Clicks` mode.
 3. A table with the header `frame | shows | verdict`:

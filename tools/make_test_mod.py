@@ -7,7 +7,8 @@ The copy gets nss/*.nss of the framework, the bot scripts and a wrapper "st_boot
 Mod_OnClientEntr: it runs the module's original handler first (when there is one), then the bot.
 Scripts with a main() are compiled into the copy with script_compiler from the config
 (neverwinter.nim nwn_script_comp, or mg.exe via "mg --json compile"). The source module is never
-modified (checked by SHA-256 before and after).
+modified (checked by SHA-256 before and after). Refused: a module that already is a test copy, and a
+module that already has a script (.nss or .ncs) named like a framework script, st_boot or a bot.
 Output: "MAKE PASS <out> scripts=<n> entry=<resref> original=<resref|->" or "MAKE FAIL <reason>"
 followed by the compiler output. Exit code: 0 = built, 1 = compile or build error, 2 = usage/config.
 """
@@ -113,8 +114,12 @@ def build(src, bots, entry, out, cfg):
     ftype, ifo = gff.parse(raw_ifo)
     original = gff.get_resref(ifo, 'Mod_OnClientEntr') or ''
     if original.lower() == BOOT:
-        raise BuildError(f'the module is already a test copy (Mod_OnClientEntr = {BOOT})')
+        raise BuildError(f'the module is already a test copy (Mod_OnClientEntr = {BOOT}); build from the original module')
     names[BOOT] = boot_script(original, entry)
+    taken = sorted(n for n in names if mod.find(n, NSS) is not None or mod.find(n, NCS) is not None)
+    if taken:
+        raise BuildError(f'the module already has a script named {", ".join(taken)}: a bot or framework script '
+                         'would replace it; rename the bot script (framework names: nss/*.nss and st_boot)')
     for name, data in names.items():
         mod.put(name, NSS, data)
         mod.drop(name, NCS)

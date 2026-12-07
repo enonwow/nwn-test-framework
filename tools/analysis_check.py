@@ -5,7 +5,9 @@ Usage: python tools/analysis_check.py <run folder> [--analysis <ANALYSIS.md>]
 Frames: sig_*.png, click_*.png (not *_before.png), burst_*.png in the run folder.
 ANALYSIS.md (format: skills/nwn-test-review/references/analysis-template.md):
   first non-empty line "FAIL: none" or "FAIL: <FAIL lines>", agreeing with the last
-  "RESULT PASS|FAIL" line of <run folder>/result.txt (a FAIL line must quote "RESULT FAIL");
+  "RESULT PASS|FAIL" line of <run folder>/result.txt (a FAIL line must quote "RESULT FAIL"),
+  with the runner's "[runner ..] FAIL <code>" / "POSTCHECK FAIL <code>" lines in nwclientLog1.txt
+  (each <code> must be named) and with tools/log_errors.py on every nw*Log*.txt (hits: quote "LOGERR FAIL");
   a table "frame | shows | verdict", one row per frame, verdict "ok" or defect ids "D1, D2";
   a "## Defects" section with "D<n> | <frame> | <where in the picture> | <what is wrong>" lines.
 FAIL when: result.txt missing or without RESULT, first line wrong or disagreeing, a frame without
@@ -17,7 +19,12 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import log_errors  # noqa: E402
+
 DEFECT_ID = re.compile(r'^D\d+$')
+RUNNER_FAIL = re.compile(r'^\[runner [^\]]*\]\s*(?:POSTCHECK )?FAIL (\w+)', re.M)
+BOT_LINE = re.compile(r'^(?!RESULT )(\S+) (?:PASS|FAIL) \S', re.M)
 
 
 def list_frames(folder):
@@ -45,6 +52,22 @@ def last_result(folder):
     return found[-1] if found else None
 
 
+def log_failures(folder):
+    """(runner FAIL codes, LOGERR hit count) of the logs in the run folder."""
+    folder = Path(folder)
+    try:
+        bot = BOT_LINE.search((folder / 'result.txt').read_text(encoding='utf-8', errors='replace'))
+    except OSError:
+        bot = None
+    prefix = bot.group(1) if bot else 'STLOG'   # the bot's own lines may quote error text
+    codes, hits = [], 0
+    for log in sorted(folder.glob('nw*Log*.txt')):
+        text = log.read_text(encoding='latin-1')
+        codes += RUNNER_FAIL.findall(text)
+        hits += len(log_errors.hits(text, prefix))
+    return codes, hits
+
+
 def check(folder, text):
     """(reasons, frame count, defect count)."""
     frames = list_frames(folder)
@@ -61,12 +84,18 @@ def check(folder, text):
             reasons.append('result.txt has no RESULT line: rerun tools/result_from_log.py')
     if not first.startswith('FAIL:'):
         reasons.append(f'first line must be "FAIL: none" or "FAIL: <lines>", got: {first[:60]!r}')
-    elif result:
+    else:
         says_none = first == 'FAIL: none'
-        if result == 'PASS' and not says_none:
-            reasons.append('first line lists FAIL lines but result.txt says RESULT PASS')
+        codes, hits = log_failures(folder)
+        if result == 'PASS' and not codes and not hits and not says_none:
+            reasons.append('first line lists FAIL lines but result.txt says RESULT PASS and the logs have no FAIL')
         if result == 'FAIL' and (says_none or 'RESULT FAIL' not in first):
             reasons.append('result.txt says RESULT FAIL but the first line does not quote "RESULT FAIL"')
+        for code in dict.fromkeys(codes):
+            if code not in first:
+                reasons.append(f'the runner logged FAIL {code} but the first line does not name {code}')
+        if hits and 'LOGERR FAIL' not in first:
+            reasons.append(f'tools/log_errors.py finds {hits} error line(s) but the first line does not quote "LOGERR FAIL"')
     rows, defects, in_defects = {}, {}, False
     for ln in lines:
         if ln.lstrip().startswith('#'):

@@ -3,3 +3,5 @@
 [00:00:03] DEMO PASS area_exists | demo_area
 [00:00:04] DEMO FAIL npc_exists | innkeeper not found
 [00:00:06] DEMO SUMMARY 3 checks, 1 FAIL
+[runner 00:00:09] POSTCHECK SKIP missing_shots: no shot line matches
+[runner 00:00:09] FAIL bot_checks: 1 FAIL line(s) of the bot in the client log

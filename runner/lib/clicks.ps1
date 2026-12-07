@@ -1,6 +1,13 @@
 # Bot input requests for runner/run.ps1 (dot-sourced). The bot writes requests into the campaign database st_click of the
 # profile (table c: id, x, y, x2, y2, hv, txt, nm). -Clicks dry: one shot per request, no input. -Clicks sdl: events pushed
 # into THIS client's SDL queue by input/sdl_input.py (JSON on stdin). The user's mouse, keyboard and focus are never used.
+# Counters in the run's script scope: sdlN batches, sdlFail failed batches or unreadable requests, sdlSkip skipped requests.
+
+# the pipes to python carry UTF-8 both ways (no BOM); NWNTF_PYTHON picks the interpreter
+$NwntfPython = if ($env:NWNTF_PYTHON) { $env:NWNTF_PYTHON } else { 'python' }
+$OutputEncoding = New-Object Text.UTF8Encoding($false)
+try { [Console]::OutputEncoding = $OutputEncoding } catch { }   # no console attached: python output is ASCII JSON anyway
+$env:PYTHONUTF8 = '1'
 
 # fresh request database (table m: 1 = dry, so the bot acts by script)
 function Initialize-ClickDb([string]$P, [string]$Clicks, [string]$Out) {
@@ -8,16 +15,16 @@ function Initialize-ClickDb([string]$P, [string]$Clicks, [string]$Out) {
   if (-not $Clicks) { Remove-Item $cdb -Force -ErrorAction SilentlyContinue; return $cdb }   # a stale DB would read as "clicks on"
   New-Item -ItemType Directory -Force "$P\database" | Out-Null
   Remove-Item $cdb -Force -ErrorAction SilentlyContinue
-  python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table m(dry integer)'); c.execute('create table c(id integer primary key, x integer, y integer, x2 integer, y2 integer, hv integer, txt text, nm text)'); c.execute('insert into m values(?)', (int(sys.argv[2]),)); c.commit()" $cdb ([int]($Clicks -eq 'dry'))
+  & $NwntfPython -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table m(dry integer)'); c.execute('create table c(id integer primary key, x integer, y integer, x2 integer, y2 integer, hv integer, txt text, nm text)'); c.execute('insert into m values(?)', (int(sys.argv[2]),)); c.commit()" $cdb ([int]($Clicks -eq 'dry'))
   if (-not (Test-Path $cdb)) { throw "click DB not created: $cdb" }
   # the bot waits a fixed time per request (the engine keeps campaign DBs locked); this file proves the order offline
   if ($Clicks -eq 'sdl') { Set-Content "$Out\sdl_requests.tsv" "id`tname`tseen_ms`tafter_ms`tend_ms" -Encoding ASCII }
   $cdb
 }
 
-# requests with id > $After, one tab-separated line each: id x y x2 y2 hv nm txt
+# requests with id > $After, one line each: id, a tab, the ASCII JSON list [x, y, x2, y2, hv, nm, txt] ('' = unreadable)
 function Read-ClickRequests([string]$Db, [int]$After) {
-  python -c "import sqlite3,sys`ntry:`n c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=1)`n for r in c.execute('select id,x,y,x2,y2,hv,nm,txt from c where id>? order by id',(int(sys.argv[2]),)): print('\t'.join('' if v is None else str(v) for v in r))`nexcept Exception: pass" $Db $After 2>$null
+  & $NwntfPython -c "import json,sqlite3,sys`ntry:`n c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=1)`n for r in c.execute('select id,x,y,x2,y2,hv,nm,txt from c where id>? order by id',(int(sys.argv[2]),)):`n  try: s=json.dumps(r[1:])`n  except Exception: s=''`n  print(str(r[0])+'\t'+s)`nexcept Exception: pass" $Db $After 2>$null
 }
 
 # the injector accepts at most 16 characters per text event batch
@@ -49,8 +56,9 @@ function Send-Sdl($act, $x, $y, $more) {
   $p = @{ mode = 'virtual_sdl'; request_id = "st$($proc.Id)-$script:sdlN"; expected_user_dir = $P; expected_client_size = @($c.R, $c.B); action = $act; x = [int]$x; y = [int]$y
     record = @{ pid = $proc.Id; parentPid = $PID; executable = $exe; args = @('-userdirectory', $P, '+TestNewModule', $Module); startedUnixMs = $sdlStart; userDir = $P } }
   foreach ($k in $more.Keys) { if ($more[$k] -is [string]) { $p[$k] = $more[$k] } else { $p[$k] = [int]$more[$k] } }
-  $r = ($p | ConvertTo-Json -Compress -Depth 5) | python -B $sdlChild
-  $j = $r | ConvertFrom-Json
+  $r = ($p | ConvertTo-Json -Compress -Depth 5) | & $NwntfPython -B $sdlChild
+  try { $j = $r | ConvertFrom-Json } catch { $j = $null }
+  if (-not $j) { $script:sdlFail++; return "sdl $act $x,$y FAILED: no JSON answer from the injector: $r" }
   if (-not $j.ok) { $script:sdlFail++; return "sdl $act $x,$y FAILED: $($j.error) submitted $($j.submitted) receipt $($j.receipt | ConvertTo-Json -Compress)" }
   "sdl $act $x,$y$(if ($null -ne $more.to_x) { " -> $($more.to_x),$($more.to_y)" }) queued $($j.result.input.eventsQueued) window $($j.result.input.windowID)$(if ($null -ne $j.measured.hold_ms) { ", press held $($j.measured.hold_ms) ms" }); cursor $($j.result.cursorBefore -join ',') -> $($j.result.cursorAfter -join ','), focus $($j.result.focusBefore) -> $($j.result.focusAfter)"
 }
@@ -66,7 +74,7 @@ function Invoke-SdlRequest($id, $nm, $tx, $x, $y, $x2, $y2, $hv) {
   if (-not $tx) { Send-Sdl click $x $y @{} } elseif ($tx -eq '#hover') { Send-Sdl move $x $y @{} }
   elseif ($tx -eq '#drag') { Send-Sdl drag $x $y (@{ to_x = $x2; to_y = $y2 } + $hold) } elseif ($tx -eq '#wheel') { Send-Sdl wheel $x $y @{ wheel_y = $hv } }
   elseif ($tx -match '^#key:(.+)$') { Send-Sdl key $x $y @{ key = $Matches[1] } }
-  elseif ($tx.StartsWith('#')) { "sdl request $nm '$tx' not supported: skipped" }
+  elseif ($tx.StartsWith('#')) { $script:sdlSkip++; "sdl request $nm '$tx' not supported: skipped" }
   else {
     Send-Sdl click $x $y @{}; Start-Sleep -Milliseconds 150
     Send-Sdl key $x $y @{ key = 'End' }; for ($i = 0; $i -lt 12; $i++) { Send-Sdl key $x $y @{ key = 'Backspace' } }
@@ -100,12 +108,16 @@ function Invoke-SdlSteps($key, $steps, $bx, $by) {
 # all new requests of the bot; polled every 250 ms by the run loop
 function Invoke-ClickRequests {
   foreach ($ln in @(Read-ClickRequests $cdb $script:clast)) {
-    $f = "$ln" -split "`t"; if ($f.Count -lt 8) { continue }
-    $script:clast = [int]$f[0]; $x = [int]$f[1]; $y = [int]$f[2]; $nm = $f[6]; $tx = $f[7]
+    $id, $js = "$ln" -split "`t", 2
+    if ($id -notmatch '^\d+$') { continue }
+    $script:clast = [int]$id
+    try { $f = $js | ConvertFrom-Json } catch { $f = $null }
+    if (@($f).Count -ne 7) { $script:sdlFail++; "click $id FAILED: unreadable request: $js"; continue }   # counted, later ones go on
+    $x = [int]$f[0]; $y = [int]$f[1]; $nm = "$($f[5])"; $tx = "$($f[6])"
     if ($Clicks -eq 'sdl') {
       $st = if ($plan) { $plan.$nm } else { $null }
-      if ($st) { Invoke-SdlSteps $nm $st $x $y } else { Invoke-SdlRequest $f[0] $nm $tx $x $y ([int]$f[3]) ([int]$f[4]) ([int]$f[5]) }
-    } else { Save-Frame (Get-FrameName click $f[0] $nm) | Out-Null }
-    "click $($f[0]) $nm at $x,$y $tx ($Clicks)"
+      if ($st) { Invoke-SdlSteps $nm $st $x $y } else { Invoke-SdlRequest $id $nm $tx $x $y ([int]$f[2]) ([int]$f[3]) ([int]$f[4]) }
+    } else { Save-Frame (Get-FrameName click $id $nm) | Out-Null }
+    "click $id $nm at $x,$y $tx ($Clicks)"
   }
 }

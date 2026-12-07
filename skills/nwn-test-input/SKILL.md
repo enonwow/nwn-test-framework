@@ -62,9 +62,9 @@ With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `sca
 parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
 
 ```
-powershell -File runner/run.ps1 -Profile input -Module <name> -Mod <dst.mod> -Clicks dry
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile input -Module <name> -Mod <dst.mod> -Clicks dry
 python tools/click_marks.py <run folder>
-powershell -File runner/run.ps1 -Profile input -Module <name> -Mod <dst.mod> -Clicks sdl
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile input -Module <name> -Mod <dst.mod> -Clicks sdl
 ```
 
 Then the usual judges (skill `nwn-test`). Open `marks/sheet.png` after the dry run, and each `click_<id>_<name>_before.png`

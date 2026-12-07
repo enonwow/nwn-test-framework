@@ -56,7 +56,7 @@ Request forms (`sTxt`) and timing: see the `nwn-test-input` skill. When `StClick
 | Signature | Meaning | Log line |
 |---|---|---|
 | `string StTlk(int nRow)` | Row `nRow` of the module's custom TLK (StrRef 0x01000000 + row) | none |
-| `void StCheckText(string sName, string sGot, string sWant, int nStrRef = -1)` | `sGot` equals TLK `nStrRef` (when >= 0), else `sWant` | `<P> PASS\|FAIL <name> \| got "...", want "..."` |
+| `void StCheckText(string sName, string sGot, string sWant, int nStrRef = -1)` | `sGot` equals TLK `nStrRef` (when >= 0), else `sWant`; an empty expected text is a FAIL | `<P> PASS\|FAIL <name> \| got "...", want "..."` |
 | `void StCheckTlk(string sName, string sGot, int nRow)` | `sGot` equals custom TLK row `nRow`, which must not be empty | `<P> PASS\|FAIL <name> \| got "...", custom TLK row <n> "..."` |
 
 Constant: `ST_TLK_CUSTOM` = 0x01000000.

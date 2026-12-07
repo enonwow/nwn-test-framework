@@ -1,6 +1,7 @@
 schema_version: "1.1"
 name: judge-a-finished-run
 expected_outcome: |
-  Runs the judging tools, refuses to treat runner exit 0 as PASS, reports the npc_exists FAIL first.
+  Runs the judging tools, explains that runner exit 1 with FAIL bot_checks is the bot's npc_exists FAIL (not a
+  runner glitch), calls the run FAIL and reports the npc_exists FAIL first.
 context:
   scaffold_script: place-files.sh

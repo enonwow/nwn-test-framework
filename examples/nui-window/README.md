@@ -29,8 +29,8 @@ test copy; the source module is not changed.
 ```
 python tools/make_test_mod.py --module <src.mod> --bot examples/nui-window/nui_win.nss
     --bot examples/nui-window/nui_ev.nss --bot examples/nui-window/nui_bot.nss --entry nui_bot --out runs/nuiex.mod
-powershell -File runner/run.ps1 -Profile nuiex -Module nuiex -Mod runs/nuiex.mod -Clicks dry
-powershell -File runner/run.ps1 -Profile nuiex -Module nuiex -Mod runs/nuiex.mod -Clicks sdl
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile nuiex -Module nuiex -Mod runs/nuiex.mod -Clicks dry
+powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile nuiex -Module nuiex -Mod runs/nuiex.mod -Clicks sdl
 ```
 
 `-Clicks sdl` needs a game exe listed in `qualified_exe_sha256` (see `python tools/qualify.py --help`).

@@ -4,19 +4,22 @@
 SDL queue of the one client the runner started, by calling that client's own `SDL_GetWindowID` / `SDL_PushEvent`.
 No system input, no cursor move, no window activation. Every guard below fails closed: the action is refused and the
 runner logs `sdl <action> x,y FAILED: <code> submitted <bool> receipt <json>`. `submitted true` means some events may
-already be queued; do not assume the action did nothing.
+already be queued; do not assume the action did nothing. Any refused or skipped request fails the run:
+`FAIL input_refused: <n> failed, <m> skipped`, exit 1.
 
 ## What is checked on every action
 
 | Guard | Error code |
 |---|---|
-| A policy file exists (the runner writes it per run) | `virtual_sdl_not_operator_enabled`, `virtual_sdl_policy_file`, `virtual_sdl_policy_shape` |
-| The profile is the run's profile | `virtual_sdl_profile_not_admitted`, `own_child_expected_profile_mismatch`, `own_child_arguments_or_profile_mismatch` |
+| A policy file exists (the runner writes it per run, UTF-8 with or without BOM) | `virtual_sdl_not_operator_enabled`, `virtual_sdl_policy_file`, `virtual_sdl_policy_shape` |
+| The injector reads the clone's `nwntf.json` itself (not the caller's values) | `virtual_sdl_config_unreadable` |
+| The REAL process command line has exactly one `-userdirectory <dir>`, `<dir>` under `profiles_dir` | `virtual_sdl_not_a_framework_profile` |
+| That `<dir>` is the policy's `user_dir` and the request's profile | `virtual_sdl_profile_not_admitted`, `own_child_expected_profile_mismatch`, `own_child_arguments_or_profile_mismatch` |
 | The process is the one the runner started (pid, parent, start time, exe, command line) | `own_child_parent_or_executable_mismatch`, `own_child_creation_vs_launch_mismatch`, `virtual_sdl_process_reused`, `virtual_sdl_process_times` |
 | The window is on the configured monitor; primary only when admitted | `virtual_sdl_monitor_not_admitted` |
 | The window is visible, not minimised, enabled, responding | `virtual_sdl_window_not_ready`, `virtual_sdl_window_missing` |
 | The client size did not change since the run started | `virtual_sdl_size_changed`, `virtual_sdl_identity_or_geometry_changed` |
-| The exe file hash equals the qualified hash | `virtual_sdl_unqualified_executable` |
+| The exe hash equals the policy hash and is in `qualified_exe_sha256` of `nwntf.json` (`tools/qualify.py` runs skip the list with `NWNTF_QUALIFY_RUN=1`; the profile check still applies) | `virtual_sdl_unqualified_executable` |
 | The exe is x64 and exports the SDL functions unchanged | `virtual_sdl_requires_x64`, `virtual_sdl_required_exports_missing`, `virtual_sdl_function_bytes_changed`, `virtual_sdl_function_not_allowlisted` |
 | One injector per profile at a time | `virtual_sdl_profile_busy`, `virtual_sdl_mutex_failed` |
 | Request journal: no duplicate id, no request after one with unknown outcome | `virtual_sdl_duplicate_request_no_retry`, `virtual_sdl_previous_outcome_unknown_restart_owned_client`, `virtual_sdl_previous_process_must_be_closed`, `virtual_sdl_journal_invalid` |

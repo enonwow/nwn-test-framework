@@ -23,18 +23,25 @@ class PolicyAdmission(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, True)
-        self.profile = self.dir / 'profile'
-        self.profile.mkdir()
+        self.profile = self.dir / 'profiles' / 'p1'
+        self.profile.mkdir(parents=True)
         self.exe = self.dir / 'nwmain.exe'
         self.exe.write_bytes(b'MZ fake client')
+        sha = hashlib.sha256(b'MZ fake client').hexdigest()
         self.policy = {'version': 1, 'user_dir': str(self.profile), 'enabled': True, 'monitor': MONITOR,
-                       'executable_sha256': hashlib.sha256(b'MZ fake client').hexdigest()}
+                       'executable_sha256': sha}
+        # what the injector reads itself: the clone's nwntf.json and the real process command line
+        self.cfg = {'profiles_dir': str(self.dir / 'profiles'), 'qualified_exe_sha256': [sha]}
+        self.cmdline = ['nwmain.exe', '-userdirectory', str(self.profile), '+TestNewModule', 'm']
 
-    def admit(self, policy=None, primary=False, size=(800, 600)):
+    def admit(self, policy=None, primary=False, size=(800, 600), env=None):
         file = self.dir / 'policy.json'
-        file.write_text(json.dumps(self.policy if policy is None else policy), encoding='utf-8')
-        p = {'record': {'userDir': str(self.profile)}, 'expected_client_size': [800, 600]}
-        with mock.patch.dict(os.environ, {sdl_admission.POLICY_ENV: str(file)}):
+        policy = self.policy if policy is None else policy
+        file.write_text(json.dumps(policy), encoding='utf-8-sig')
+        p = {'record': {'userDir': policy.get('user_dir', str(self.profile))}, 'expected_client_size': [800, 600]}
+        proc = mock.Mock(**{'cmdline.return_value': self.cmdline})
+        with mock.patch.dict(os.environ, dict({sdl_admission.POLICY_ENV: str(file), sdl_admission.QUALIFY_ENV: ''}, **(env or {}))), \
+                mock.patch.object(sdl_admission.config, 'load', return_value=self.cfg), mock.patch('psutil.Process', return_value=proc):
             return sdl_admission.admit_policy(p, snap(MONITOR, primary, size, str(self.exe)))
 
     def code(self, **kw):
@@ -71,6 +78,35 @@ class PolicyAdmission(unittest.TestCase):
         self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(primary=True))
         self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(policy=dict(self.policy, allow_primary=False), primary=True))
         self.assertEqual(b'MZ fake client', self.admit(policy=dict(self.policy, allow_primary=True), primary=True))
+
+    # Identity from nwntf.json. FAILS WHEN: the injector trusts the caller's policy instead of nwntf.json and the real command line:
+    # a client without -userdirectory under profiles_dir, or an exe sha not in qualified_exe_sha256, is admitted
+    def test_wrong_userdirectory(self):
+        outside = self.dir / 'real-game-home'
+        outside.mkdir()
+        for args in ([], ['-userdirectory', str(outside)], ['-userdirectory', str(self.dir / 'profiles')],
+                     ['-userdirectory', str(self.profile), '-userdirectory', str(self.profile)]):
+            self.cmdline = ['nwmain.exe'] + args
+            self.assertEqual('virtual_sdl_not_a_framework_profile', self.code())
+        self.cmdline = ['nwmain.exe', '-userdirectory', str(outside)]
+        self.assertEqual('virtual_sdl_not_a_framework_profile', self.code(policy=dict(self.policy, user_dir=str(outside))))
+
+    def test_real_dir_differs_from_policy(self):
+        other = self.dir / 'profiles' / 'p2'
+        other.mkdir()
+        self.cmdline = ['nwmain.exe', '-userdirectory', str(other)]
+        self.assertEqual('virtual_sdl_profile_not_admitted', self.code())
+
+    def test_sha_not_in_config(self):
+        self.cfg['qualified_exe_sha256'] = ['1' * 64]
+        self.assertEqual('virtual_sdl_unqualified_executable', self.code())
+        self.assertEqual(b'MZ fake client', self.admit(env={sdl_admission.QUALIFY_ENV: '1'}))   # tools/qualify.py one-run path
+
+    def test_config_missing(self):
+        with mock.patch.object(sdl_admission.config, 'load', side_effect=sdl_admission.config.ConfigError('x')):
+            with self.assertRaises(ValueError) as cm:
+                sdl_admission.admit_identity(snap(), '0' * 64, str(self.profile))
+        self.assertEqual('virtual_sdl_config_unreadable', str(cm.exception))
 
 
 class JournalAdmission(unittest.TestCase):

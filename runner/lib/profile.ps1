@@ -5,7 +5,7 @@ $NwntfKeys = @('nwn_root', 'nwn_home', 'script_compiler', 'test_monitor', 'quali
 function Read-NwntfConfig([string]$Path) {
   $hint = 'check the setup with: python tools/doctor.py'
   if (-not (Test-Path -LiteralPath $Path)) { throw "config not found: $Path (copy nwntf.example.json to nwntf.json and fill it in; $hint)" }
-  try { $c = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json } catch { throw "config is not valid JSON: $Path ($hint)" }
+  try { $c = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { throw "config is not valid JSON: $Path ($hint)" }
   if ($null -eq $c) { throw "config is empty: $Path ($hint)" }
   foreach ($k in $NwntfKeys) {
     if ($null -eq $c.PSObject.Properties[$k]) { throw "config key missing: $k in $Path ($hint)" }
@@ -73,12 +73,20 @@ function Restore-UiScale([string]$P, [string]$One) {
   ((Get-Content "$P\settings.tml" -Raw) -replace '(?m)^(\tscale = )[0-9.]+', "`${1}$One") | Set-Content "$P\settings.tml" -NoNewline
 }
 
+# one profile entry made again every run: the old entry is removed first, so a copy never writes through an earlier
+# hard link into the user's file (removing a link leaves its source alone) and a stale entry is never reused
+function Set-ProfileEntry([string]$Src, [string]$Dest, [switch]$Link) {
+  if ((Resolve-Path -LiteralPath $Src).Path -eq $Dest) { return }   # the source already is the entry
+  if (Test-Path -LiteralPath $Dest) { Remove-Item -LiteralPath $Dest -Force }
+  if ($Link) { New-Item -ItemType HardLink -Path $Dest -Target $Src | Out-Null } else { Copy-Item -LiteralPath $Src $Dest }
+}
+
 # module and -Hak copied; -LinkHak / -Tlk hard-linked from nwn_home (read only, no large copies)
 function Add-ProfileContent([string]$P, [string]$Module, [string]$Mod, [string[]]$Hak, [string[]]$LinkHak, [string[]]$Tlk, [string]$NwnHome) {
-  Copy-Item $Mod "$P\modules\$Module.mod" -Force
-  foreach ($h in $Hak) { Copy-Item $h "$P\hak\" -Force }
-  foreach ($h in $LinkHak) { if (-not (Test-Path "$P\hak\$h.hak")) { New-Item -ItemType HardLink -Path "$P\hak\$h.hak" -Target (Join-Path $NwnHome "hak\$h.hak") | Out-Null } }
-  foreach ($t in $Tlk) { if (-not (Test-Path "$P\tlk\$t.tlk")) { New-Item -ItemType HardLink -Path "$P\tlk\$t.tlk" -Target (Join-Path $NwnHome "tlk\$t.tlk") | Out-Null } }
+  Set-ProfileEntry $Mod "$P\modules\$Module.mod"
+  foreach ($h in $Hak) { Set-ProfileEntry $h (Join-Path "$P\hak" (Split-Path $h -Leaf)) }
+  foreach ($h in $LinkHak) { Set-ProfileEntry (Join-Path $NwnHome "hak\$h.hak") "$P\hak\$h.hak" -Link }
+  foreach ($t in $Tlk) { Set-ProfileEntry (Join-Path $NwnHome "tlk\$t.tlk") "$P\tlk\$t.tlk" -Link }
   Remove-Item "$P\logs\*" -Force -ErrorAction SilentlyContinue
 }
 
