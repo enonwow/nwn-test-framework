@@ -86,15 +86,60 @@ public static class HW {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app,
     StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref SI si, out PI pi);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  // the client starts suspended and joins a kill-on-close job before it runs; this process holds the only job handle
+  // and never closes it, so the client dies with the runner however the runner ends (finally, kill, tool timeout)
+  [StructLayout(LayoutKind.Sequential)] struct JobLimits {   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    public long userTime, jobTime; public uint flags; public UIntPtr minWs, maxWs; public uint active; public UIntPtr affinity;
+    public uint prio, sched; public ulong io1, io2, io3, io4, io5, io6; public UIntPtr procMem, jobMem, peakProc, peakJob; }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr a, string name);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr j, int cls, ref JobLimits i, int n);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
+  [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr t);
+  [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr p, uint code);
+  static IntPtr job = IntPtr.Zero;
+  static IntPtr Job() {
+    if (job != IntPtr.Zero) return job;
+    IntPtr j = CreateJobObject(IntPtr.Zero, null); if (j == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+    var l = new JobLimits(); l.flags = 0x2000;   // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if (!SetInformationJobObject(j, 9, ref l, Marshal.SizeOf(l))) throw new System.ComponentModel.Win32Exception();
+    return job = j;
+  }
   public static int StartNoActivate(string exe, string args, string cwd) {
     var si = new SI(); si.cb = Marshal.SizeOf(si); si.flags = 1; si.show = 4;
     PI pi; var cmd = new StringBuilder("\"" + exe + "\" " + args);
-    if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, cwd, ref si, out pi))
+    if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 4, IntPtr.Zero, cwd, ref si, out pi))   // 4 = CREATE_SUSPENDED
       throw new System.ComponentModel.Win32Exception();
-    CloseHandle(pi.ht); CloseHandle(pi.hp); return pi.pid;
+    try {
+      if (!AssignProcessToJobObject(Job(), pi.hp)) {
+        var e = new System.ComponentModel.Win32Exception(); TerminateProcess(pi.hp, 1);
+        throw new InvalidOperationException("the client could not join the runner's kill-on-close job (not started): " + e.Message);
+      }
+      ResumeThread(pi.ht);
+    } finally { CloseHandle(pi.ht); CloseHandle(pi.hp); }
+    return pi.pid;
+  }
+  // per-monitor DPI aware like the game client (v2, else v1, else system aware), so window and client rects, PrintWindow
+  // frames, the corner pixel and monitor work areas are physical pixels. Must run before any window API; an awareness set
+  // earlier (manifest, host) is kept. Returns the awareness in force.
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+  [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int v);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr c);
+  public static string DpiAware() {
+    IntPtr v2 = new IntPtr(-4);   // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    try { SetProcessDpiAwarenessContext(v2); } catch (EntryPointNotFoundException) {   // before Windows 10 1703
+      try { SetProcessDpiAwareness(2); } catch (Exception) { SetProcessDPIAware(); } }
+    try {
+      IntPtr t = GetThreadDpiAwarenessContext();
+      if (AreDpiAwarenessContextsEqual(t, v2)) return "per-monitor v2";
+      int a = GetAwarenessFromDpiAwarenessContext(t); return a == 2 ? "per-monitor" : a == 1 ? "system" : "unaware";
+    } catch (EntryPointNotFoundException) { return "set (no query before Windows 10 1607)"; }
   }
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);   // scan-ok: one hand-back after client start
   public static bool HandBack(IntPtr prev) { return SetForegroundWindow(prev); }   // scan-ok: one hand-back after client start
 }
 '@
 }
+$NwntfDpi = [HW]::DpiAware()   # before any window API of the runner

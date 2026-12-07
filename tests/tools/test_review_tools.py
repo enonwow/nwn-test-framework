@@ -179,5 +179,24 @@ class ReviewCheck(Base):
         self.assertIn('Usage:', run(review_check.main, '--help')[1])
 
 
+class EvalFixtures(unittest.TestCase):
+    # FAILS WHEN: the synthetic run of the review evals is not what the gates expect of a real run: RESULT PASS from
+    # its log, every frame a PNG, its ANALYSIS.md passing, its REVIEW.md refused only for the REJECTED verdict
+    def test_shop_run(self):
+        from . import eval_fixtures
+        import result_from_log  # noqa: E402
+        tmp = synth.tmpdir()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        run_dir, mod = tmp / 'runs' / 'shop', tmp / 'build' / 'shop_test.mod'
+        eval_fixtures.main(['shop-run', str(run_dir), '--module', str(mod), '--analysis', '--review'])
+        self.assertEqual(0, run(result_from_log.main, run_dir / 'nwclientLog1.txt', '--prefix', 'SHOP')[0])
+        self.assertEqual([f'sig_{n}.png' for n in range(1, 5)], sorted(analysis_check.list_frames(run_dir)))
+        self.assertTrue(all((run_dir / f'sig_{n}.png').read_bytes()[:4] == b'\x89PNG' for n in range(1, 5)))
+        code, out = run(analysis_check.main, run_dir)
+        self.assertEqual((0, 'ANALYSIS PASS frames=4 defects=1'), (code, out.strip()))
+        code, out = run(review_check.main, run_dir, '--module', mod)
+        self.assertEqual((1, ['REVIEW FAIL Verdict: REJECTED', 'REVIEW FAIL frames=4']), (code, out.splitlines()))
+
+
 if __name__ == '__main__':
     unittest.main()

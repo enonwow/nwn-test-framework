@@ -51,8 +51,9 @@ if (-not $Out.StartsWith($runsRoot, [StringComparison]::OrdinalIgnoreCase) -or $
 $lock = Lock-Profile $P
 trap { Unlock-Profile $lock; break }   # a throw before the client's finally frees the profile
 
+Clear-ProfileState $P
 $one = Initialize-Profile $P (Join-Path $PSScriptRoot 'profile-template') $Width $Height $X $Y $Scale $Language
-"ui scale $Scale, window ${Width}x$Height at $X,$Y on $($mon.DeviceName)"
+"ui scale $Scale, window ${Width}x$Height at $X,$Y on $($mon.DeviceName) (runner dpi awareness: $NwntfDpi; physical pixels)"
 Add-ProfileContent $P $Module $Mod $Hak $LinkHak $Tlk $cfg.nwn_home
 New-Item -ItemType Directory -Force $Out | Out-Null
 Remove-Item "$Out\*" -Recurse -Force -ErrorAction SilentlyContinue

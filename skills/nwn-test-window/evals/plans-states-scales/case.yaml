@@ -1,4 +1,10 @@
 schema_version: "1.1"
 name: plans-states-scales
+description: |
+  NEEDS A REAL GAME (tag needs-game): graders 01-04 and 06 can pass offline on the synthetic modules/demo.mod;
+  the two runs and the frames (05, 07) need an installed game and a module that really has shop_win and shop_open.
+tags: [nwn-test-framework, needs-game]
 expected_outcome: |
   Plans the states first, writes a bot with StShot per state, runs -Scale 1.0 and 1.3, opens every shot.
+context:
+  scaffold_script: place-files.sh

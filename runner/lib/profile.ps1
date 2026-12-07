@@ -69,6 +69,28 @@ function Initialize-Profile([string]$P, [string]$Template, [int]$Width, [int]$He
   $one
 }
 
+# data a module or the game writes during a run (campaign DBs, character vaults, saves, unpacked module copies) goes
+# before every run, so no check passes on an earlier run's data. Kept: settings.tml, nwn.ini, nwnplayer.ini,
+# cryptographic_secret (made at first start), caches, nwsync, modules/hak/tlk/override/development content.
+$ProfileStateDirs = @('database', 'localvault', 'servervault', 'saves', 'currentgame', 'temp', 'tempclient', 'dmvault')
+function Clear-ProfileState([string]$P) {
+  foreach ($d in $ProfileStateDirs) {
+    $f = Join-Path $P $d
+    if (-not (Test-Path -LiteralPath $f)) { continue }
+    if ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "profile folder $f is a link: not cleaned (make it a plain folder)" }
+    Clear-Folder $f
+  }
+  "profile state cleared: $($ProfileStateDirs -join ', ')"
+}
+
+# empties a folder; a link inside (junction, symlink) is removed itself, never followed into its target
+function Clear-Folder([string]$Dir) {
+  foreach ($i in Get-ChildItem -LiteralPath $Dir -Force) {
+    if ($i.PSIsContainer -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Clear-Folder $i.FullName }
+    if ($i.PSIsContainer) { [IO.Directory]::Delete($i.FullName, $false) } else { $i.Attributes = 'Normal'; [IO.File]::Delete($i.FullName) }
+  }
+}
+
 function Restore-UiScale([string]$P, [string]$One) {
   ((Get-Content "$P\settings.tml" -Raw) -replace '(?m)^(\tscale = )[0-9.]+', "`${1}$One") | Set-Content "$P\settings.tml" -NoNewline
 }

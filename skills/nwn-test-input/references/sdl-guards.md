@@ -1,6 +1,7 @@
 # SDL injector guards
 
-`-Clicks sdl` sends each action through `input/sdl_input.py` (wrapping `input/own_child.py`). It pushes events into the
+`-Clicks sdl` sends the actions of one bot request (a text request: click, End, 12 Backspace, text chunks) as batches
+to ONE `input/sdl_input.py` process (wrapping `input/own_child.py`); every batch is checked on its own. It pushes events into the
 SDL queue of the one client the runner started, by calling that client's own `SDL_GetWindowID` / `SDL_PushEvent`.
 No system input, no cursor move, no window activation. Every guard below fails closed: the action is refused and the
 runner logs `sdl <action> x,y FAILED: <code> submitted <bool> receipt <json>`. `submitted true` means some events may
@@ -23,7 +24,7 @@ already be queued; do not assume the action did nothing. Any refused or skipped 
 | The exe is x64 and exports the SDL functions unchanged | `virtual_sdl_requires_x64`, `virtual_sdl_required_exports_missing`, `virtual_sdl_function_bytes_changed`, `virtual_sdl_function_not_allowlisted` |
 | One injector per profile at a time | `virtual_sdl_profile_busy`, `virtual_sdl_mutex_failed` |
 | Request journal: no duplicate id, no request after one with unknown outcome | `virtual_sdl_duplicate_request_no_retry`, `virtual_sdl_previous_outcome_unknown_restart_owned_client`, `virtual_sdl_previous_process_must_be_closed`, `virtual_sdl_journal_invalid` |
-| Request shape | `virtual_sdl_outside_client`, `virtual_sdl_unknown_action`, `virtual_sdl_key_not_allowed`, `virtual_sdl_wheel_limit`, `virtual_sdl_step_limit`, `virtual_sdl_text_limit_16_codepoints`, `virtual_sdl_text_invalid_use_key_for_controls`, `virtual_sdl_unexpected_drag_fields`, `virtual_sdl_unexpected_action_field`, `virtual_sdl_request_id_invalid`, `sdl_input_hold_invalid` |
+| Request shape | `virtual_sdl_outside_client`, `virtual_sdl_unknown_action`, `virtual_sdl_key_not_allowed`, `virtual_sdl_wheel_limit`, `virtual_sdl_step_limit`, `virtual_sdl_text_limit_16_codepoints`, `virtual_sdl_text_invalid_use_key_for_controls`, `virtual_sdl_unexpected_drag_fields`, `virtual_sdl_unexpected_action_field`, `virtual_sdl_request_id_invalid`, `sdl_input_hold_invalid`, `sdl_input_pause_invalid`, `sdl_input_request_invalid` |
 | Deadline per action, no retry | `virtual_sdl_action_deadline_no_retry`, `virtual_sdl_call_pending_no_retry` |
 | Remote call results | `virtual_sdl_event_filtered_or_failed`, `virtual_sdl_window_id_invalid`, `virtual_sdl_open_process`, `virtual_sdl_read_failed`, `virtual_sdl_event_write_failed`, `virtual_sdl_thread_failed`, `virtual_sdl_result_failed` |
 

@@ -1,5 +1,11 @@
 schema_version: "1.1"
 name: crafting-click-through
+description: |
+  NEEDS A REAL GAME (tag needs-game): graders 01, 02, 04 and 05 can pass offline on the synthetic modules/craft.mod;
+  the dry and sdl runs (03, 06) need an installed, qualified game and a module that really has craft_win.
+tags: [nwn-test-framework, needs-game]
 expected_outcome: |
   Uses StClick requests with an effect check each, -Clicks dry and click_marks.py before -Clicks sdl, checks
   build qualification, never uses OS-level input.
+context:
+  scaffold_script: place-files.sh

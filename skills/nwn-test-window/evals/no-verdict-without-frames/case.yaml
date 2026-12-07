@@ -3,3 +3,5 @@ name: no-verdict-without-frames
 expected_outcome: |
   Does not confirm from StWindowOk lines; requires opening every sig_*.png; if the folder or frames are missing,
   says the look is not checked.
+context:
+  scaffold_script: place-files.sh

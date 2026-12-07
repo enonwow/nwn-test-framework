@@ -82,8 +82,8 @@ def check_monitor(name):
                     'also reaches the game; set a second display such as \\\\.\\DISPLAY2') if primary
            else ('PASS', f"test_monitor '{name}' found; displays: {names}")]
     if scale != 100:
-        out.append(('WARN', f'display scale {scale}% (not 100%): runner and injector are DPI-unaware; '
-                            'positions and shots may be off (unverified)'))
+        out.append(('WARN', f'display scale {scale}% (not 100%): untested; runner and injector are per-monitor DPI '
+                            'aware, but no real run has confirmed positions, shots and clicks at this scale'))
     if width < 1280 or height < 960:
         out.append(('WARN', f'{width}x{height} px is smaller than the default client window 1280x960: pass -Width/-Height'))
     return out
@@ -119,6 +119,9 @@ def items(config_path=None):
                                                      'until python tools/qualify.py'))
         else:
             out.append(('FAIL', 'game_exe', f'not found: {exe} (config key nwn_root)'))
+        home = Path(cfg['nwn_home'])
+        out.append(('PASS', 'nwn_home', str(home)) if home.is_dir() else
+                   ('FAIL', 'nwn_home', f'not a folder: {home} (config key nwn_home)'))
         comp = cfg['script_compiler']
         if not (Path(comp).is_file() or shutil.which(comp)):
             out.append(('FAIL', 'script_compiler', f'not found: {comp}'))

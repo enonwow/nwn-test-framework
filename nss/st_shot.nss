@@ -111,10 +111,10 @@ int StWindowOk(string sWin, string sGeom = "geometry")
     {
         object m = GetModule();
         string sK = "ST_GEOM_" + sWin;
-        if(GetLocalInt(m, sK + "_T") == nTok && (FloatToInt(w) != GetLocalInt(m, sK + "_W") || FloatToInt(h) != GetLocalInt(m, sK + "_H")))
+        if(GetLocalInt(m, sK + "_T") == nTok && (FloatToInt(w + 0.5) != GetLocalInt(m, sK + "_W") || FloatToInt(h + 0.5) != GetLocalInt(m, sK + "_H")))
             StCheck("window_fixed_size " + sWin, FALSE, IntToString(GetLocalInt(m, sK + "_W")) + "x" + IntToString(GetLocalInt(m, sK + "_H"))
                     + " -> " + FloatToString(w, 0, 0) + "x" + FloatToString(h, 0, 0));
-        SetLocalInt(m, sK + "_T", nTok); SetLocalInt(m, sK + "_W", FloatToInt(w)); SetLocalInt(m, sK + "_H", FloatToInt(h));
+        SetLocalInt(m, sK + "_T", nTok); SetLocalInt(m, sK + "_W", FloatToInt(w + 0.5)); SetLocalInt(m, sK + "_H", FloatToInt(h + 0.5));
     }
     return bOk;
 }

@@ -1,6 +1,7 @@
 # Bot input requests for runner/run.ps1 (dot-sourced). The bot writes requests into the campaign database st_click of the
 # profile (table c: id, x, y, x2, y2, hv, txt, nm). -Clicks dry: one shot per request, no input. -Clicks sdl: events pushed
-# into THIS client's SDL queue by input/sdl_input.py (JSON on stdin). The user's mouse, keyboard and focus are never used.
+# into THIS client's SDL queue by input/sdl_input.py (JSON batches on stdin, one process per request or plan step).
+# The user's mouse, keyboard and focus are never used.
 # Counters in the run's script scope: sdlN batches, sdlFail failed batches or unreadable requests, sdlSkip skipped requests.
 
 # the pipes to python carry UTF-8 both ways (no BOM); NWNTF_PYTHON picks the interpreter
@@ -50,13 +51,27 @@ function Assert-UserUntouched([string]$Where) {
   if ([HW]::FgPid() -eq [uint32]$proc.Id) { $script:inputTouched = $true; throw "input_touched_user: test client in the foreground $Where" }
 }
 
-# one event batch through the injector; returns the receipt line
-function Send-Sdl($act, $x, $y, $more) {
-  $script:sdlN++
-  $p = @{ mode = 'virtual_sdl'; request_id = "st$($proc.Id)-$script:sdlN"; expected_user_dir = $P; expected_client_size = @($c.R, $c.B); action = $act; x = [int]$x; y = [int]$y
-    record = @{ pid = $proc.Id; parentPid = $PID; executable = $exe; args = @('-userdirectory', $P, '+TestNewModule', $Module); startedUnixMs = $sdlStart; userDir = $P } }
-  foreach ($k in $more.Keys) { if ($more[$k] -is [string]) { $p[$k] = $more[$k] } else { $p[$k] = [int]$more[$k] } }
-  $r = ($p | ConvertTo-Json -Compress -Depth 5) | & $NwntfPython -B $sdlChild
+# event batches through ONE injector process (interpreter, psutil and the exe hash paid once per bot request). Each item
+# is @(action, x, y, @{more}); more.pause_ms waits before that batch. Every batch keeps its own request id, guards and
+# journal entry; returns one receipt line per batch (a missing answer counts as a failed batch).
+function Send-SdlBatch($items) {
+  $ps = @(foreach ($it in $items) {
+    $script:sdlN++
+    $q = @{ mode = 'virtual_sdl'; request_id = "st$($proc.Id)-$script:sdlN"; expected_user_dir = $P; expected_client_size = @($c.R, $c.B); action = $it[0]; x = [int]$it[1]; y = [int]$it[2]
+      record = @{ pid = $proc.Id; parentPid = $PID; executable = $exe; args = @('-userdirectory', $P, '+TestNewModule', $Module); startedUnixMs = $sdlStart; userDir = $P } }
+    foreach ($k in $it[3].Keys) { if ($it[3][$k] -is [string]) { $q[$k] = $it[3][$k] } else { $q[$k] = [int]$it[3][$k] } }
+    $q
+  })
+  $r = @((@{ batches = $ps } | ConvertTo-Json -Compress -Depth 6) | & $NwntfPython -B $sdlChild)
+  for ($i = 0; $i -lt $items.Count; $i++) { Format-SdlAnswer $items[$i] $r[$i] }
+}
+
+# one batch alone (park moves, -SdlPlan steps: a frame is taken between them)
+function Send-Sdl($act, $x, $y, $more) { Send-SdlBatch @(, @($act, $x, $y, $more)) }
+
+# the receipt line of one batch from its JSON answer line
+function Format-SdlAnswer($it, $r) {
+  $act, $x, $y, $more = $it
   try { $j = $r | ConvertFrom-Json } catch { $j = $null }
   if (-not $j) { $script:sdlFail++; return "sdl $act $x,$y FAILED: no JSON answer from the injector: $r" }
   if (-not $j.ok) { $script:sdlFail++; return "sdl $act $x,$y FAILED: $($j.error) submitted $($j.submitted) receipt $($j.receipt | ConvertTo-Json -Compress)" }
@@ -75,10 +90,11 @@ function Invoke-SdlRequest($id, $nm, $tx, $x, $y, $x2, $y2, $hv) {
   elseif ($tx -eq '#drag') { Send-Sdl drag $x $y (@{ to_x = $x2; to_y = $y2 } + $hold) } elseif ($tx -eq '#wheel') { Send-Sdl wheel $x $y @{ wheel_y = $hv } }
   elseif ($tx -match '^#key:(.+)$') { Send-Sdl key $x $y @{ key = $Matches[1] } }
   elseif ($tx.StartsWith('#')) { $script:sdlSkip++; "sdl request $nm '$tx' not supported: skipped" }
-  else {
-    Send-Sdl click $x $y @{}; Start-Sleep -Milliseconds 150
-    Send-Sdl key $x $y @{ key = 'End' }; for ($i = 0; $i -lt 12; $i++) { Send-Sdl key $x $y @{ key = 'Backspace' } }
-    foreach ($part in (Split-InputText $tx 16)) { Send-Sdl text $x $y @{ text = $part } }
+  else {   # one injector process for the whole text request
+    $b = @(); $b += , @('click', $x, $y, @{}); $b += , @('key', $x, $y, @{ key = 'End'; pause_ms = 150 })
+    for ($i = 0; $i -lt 12; $i++) { $b += , @('key', $x, $y, @{ key = 'Backspace' }) }
+    foreach ($part in (Split-InputText $tx 16)) { $b += , @('text', $x, $y, @{ text = $part }) }
+    Send-SdlBatch $b
   }
   Start-Sleep -Milliseconds $(if ($tx -eq '#hover' -and $hv -gt 400) { $hv } else { 400 })
   Save-Frame (Get-FrameName click $id $nm) | Out-Null

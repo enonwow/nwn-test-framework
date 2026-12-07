@@ -73,6 +73,32 @@ if os.name == "nt":
         _fields_ = (("x", wintypes.LONG), ("y", wintypes.LONG))
 
 
+def set_dpi_aware() -> str:
+    """Makes this process per-monitor DPI aware like the game client (v2, else v1, else system aware), so window,
+    client and monitor sizes are physical pixels. Call before any window API; an awareness set earlier is kept.
+    Returns the awareness in force."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    v2 = ctypes.c_void_p(-4)   # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    try:
+        user32.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+        user32.SetProcessDpiAwarenessContext(v2)
+    except AttributeError:   # before Windows 10 1703
+        try:
+            ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+        except (OSError, AttributeError):
+            user32.SetProcessDPIAware()
+    try:
+        user32.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        user32.AreDpiAwarenessContextsEqual.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+        user32.GetAwarenessFromDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+        now = user32.GetThreadDpiAwarenessContext()
+        if user32.AreDpiAwarenessContextsEqual(now, v2):
+            return "per_monitor_v2"
+        return {2: "per_monitor", 1: "system"}.get(user32.GetAwarenessFromDpiAwarenessContext(now), "unaware")
+    except AttributeError:
+        return "set_unqueried"
+
+
 def foreground_window() -> int:
     """Handle of the user's current foreground window (read only)."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -100,6 +126,7 @@ class WindowsNwnProbe:
     def __init__(self) -> None:
         if not self.available:
             return
+        self.dpi_awareness = set_dpi_aware()   # first window API of the injector: sizes in physical pixels
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._declare_functions()

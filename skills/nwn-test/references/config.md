@@ -10,7 +10,7 @@ One file in the repo root, not committed. Start from `nwntf.example.json`. Check
 | `nwn_root` | path | Game install folder; the runner starts `<nwn_root>/bin/win32/nwmain.exe` |
 | `nwn_home` | path | The user's game home folder; `-LinkHak` and `-Tlk` hard-link files from its `hak/` and `tlk/` (read only) |
 | `script_compiler` | path or command | NWScript compiler used by `make_test_mod.py` (see Compilers) |
-| `test_monitor` | string | `primary` or a display device name such as `\\.\DISPLAY2` |
+| `test_monitor` | string | `primary` or a display device name such as `\\.\DISPLAY2` (in JSON: `"\\\\.\\DISPLAY2"`) |
 | `qualified_exe_sha256` | list of 64-hex strings | Game builds admitted for real input (`-Clicks sdl`); may be empty |
 | `profiles_dir` | path | Where test profiles live; relative = against the folder of `nwntf.json` |
 | `runs_dir` | path | Where run folders go; relative = against the folder of `nwntf.json` |
@@ -35,6 +35,10 @@ Example (`nwntf.example.json`):
 test never reads or writes the user's own game home. On first use it gets `settings.tml` from `runner/profile-template`.
 Each run patches window size, position, UI scale and language, copies the module to `modules/<Module>.mod`, copies
 `-Hak` files (removed after the run), hard-links `-LinkHak` / `-Tlk` names from `nwn_home`, and clears `logs/`.
+Every run also empties `database/`, `localvault/`, `servervault/`, `saves/`, `currentgame/`, `temp/`, `tempclient/` and
+`dmvault/` (log line `profile state cleared: ...`): campaign DBs and characters never carry over, so a bot cannot pass
+on an earlier run's data, and a persistence test across two runs is not possible. Kept: `settings.tml`, `nwn.ini`,
+`nwnplayer.ini`, `cryptographic_secret`, caches, `override/`, `development/`. A state folder that is a link stops the run.
 The UI scale found before the run is written back afterwards.
 One run per profile at a time: a lock file `.nwntf.lock` in the profile; use two profiles for two parallel runs.
 

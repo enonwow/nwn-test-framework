@@ -142,6 +142,21 @@ T 'click_request_unreadable' {
   $log = @(Invoke-ClickRequests) -join ' / '
   ($script:sdlFail -eq 1 -and $script:clast -eq 2 -and $log -match "click 2 ok at 5,6 Za$([char]0x17c)") | Test-Ok "fail=$script:sdlFail last=$script:clast log: $log"
 }
+# FAILS WHEN: a later batch of one request carries another profile path or argument list than the first
+T 'sdl_batch_same_identity' {
+  $child = Join-Path $tmp 'echo_child.py'
+  Set-Content $child -Encoding ASCII @'
+import json, sys
+bs = json.load(sys.stdin)['batches']
+for b in bs:
+    r = b['record']
+    print(json.dumps({'ok': r['args'] == bs[0]['record']['args'] and r['userDir'] == b['expected_user_dir'] == r['args'][1]}))
+'@
+  $P = Join-Path $tmp 'idprof'; $Module = 'm'; $exe = 'x.exe'; $sdlStart = 1; $sdlChild = $child
+  $proc = [pscustomobject]@{ Id = 7 }; $c = [pscustomobject]@{ R = 10; B = 10 }; $script:sdlN = 0; $script:sdlFail = 0
+  $log = @(Send-SdlBatch @(, @('click', 1, 2, @{}), @('key', 1, 2, @{ key = 'End' }), @('text', 1, 2, @{ text = 'ab' }))) -join ' / '
+  ($script:sdlFail -eq 0) | Test-Ok "fail=$script:sdlFail log: $log"
+}
 # FAILS WHEN: the template carries account data (keys, secrets, player names, server history)
 T 'profile_template_clean' {
   $files = @(Get-ChildItem (Join-Path $root 'runner\profile-template') -Recurse -File)
@@ -201,6 +216,45 @@ T 'clicks_mode_post_rejected' {
   $ErrorActionPreference = 'Continue'
   $o = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'runner\run.ps1') -Profile x -Module y -Mod z -Clicks post 2>&1 | Out-String; $o = $o -replace '\r?\n', ''   # the console wraps error text mid-word
   ($LASTEXITCODE -ne 0 -and $o -match 'ParameterArgumentValidationError') | Test-Ok "exit $LASTEXITCODE : $o"
+}
+# FAILS WHEN: a client started by the runner outlives a runner process that is killed (not only one ending in its finally),
+# or the start changes the parent pid / command line the injector's identity guard checks
+T 'client_dies_with_runner' {
+  $pidFile = Join-Path $tmp 'child.pid'; $ping = Join-Path $env:SystemRoot 'System32\PING.EXE'
+  $stub = ". '$root\runner\lib\win32.ps1'; [HW]::StartNoActivate('$ping', '-n 120 127.0.0.1', '$tmp') | Set-Content '$pidFile'; Start-Sleep 120"
+  $runner = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $stub -PassThru -WindowStyle Hidden
+  $cp = 0
+  for ($i = 0; $i -lt 150 -and -not $cp; $i++) { Start-Sleep -Milliseconds 100; [int]::TryParse("$(Get-Content $pidFile -ErrorAction SilentlyContinue)".Trim(), [ref]$cp) | Out-Null }
+  if (-not $cp) { Stop-Process -Id $runner.Id -Force -ErrorAction SilentlyContinue; return 'no child pid' }
+  $w = Get-CimInstance Win32_Process -Filter "ProcessId=$cp"
+  Stop-Process -Id $runner.Id -Force   # TerminateProcess: no finally, no trap runs in the runner
+  $gone = $false; for ($i = 0; $i -lt 50 -and -not $gone; $i++) { Start-Sleep -Milliseconds 100; $gone = -not (Get-Process -Id $cp -ErrorAction SilentlyContinue) }
+  if (-not $gone) { Stop-Process -Id $cp -Force -ErrorAction SilentlyContinue; return "child $cp alive 5 s after the runner was killed" }
+  ($w.ParentProcessId -eq $runner.Id -and $w.CommandLine -eq "`"$ping`" -n 120 127.0.0.1") | Test-Ok "parent $($w.ParentProcessId) (runner $($runner.Id)), command line: $($w.CommandLine)"
+}
+# FAILS WHEN: the runner process is not per-monitor DPI aware after win32.ps1 loads (sizes and pixels would be virtualized
+# on a scaled display while the game client is per-monitor aware)
+T 'dpi_aware' {
+  $o = & powershell -NoProfile -ExecutionPolicy Bypass -Command ". '$root\runner\lib\win32.ps1'; `$NwntfDpi" 2>&1 | Out-String
+  ($o.Trim() -eq 'per-monitor v2') | Test-Ok "got: $o"
+}
+# FAILS WHEN: test data of an earlier run (campaign DB, vaults, saves) survives into the next run, the files the game made
+# at first start (settings.tml, cryptographic_secret, nwn.ini) or other folders are removed, or a linked folder is followed
+T 'profile_state_cleared' {
+  $p = Join-Path $tmp 'stateprof'
+  foreach ($d in 'database', 'localvault\sub', 'servervault\acct', 'saves', 'modules', 'override') { New-Item -ItemType Directory -Force "$p\$d" | Out-Null }
+  foreach ($f in 'database\camp.sqlite3', 'localvault\sub\pc.bic', 'servervault\acct\pc.bic', 'saves\s.sav', 'modules\m.mod', 'override\x.2da',
+    'settings.tml', 'cryptographic_secret', 'nwn.ini') { Set-Content "$p\$f" 'x' }
+  $j = Join-Path $tmp 'junctarget'; New-Item -ItemType Directory $j | Out-Null; Set-Content "$j\keep.txt" 'x'
+  New-Item -ItemType Junction -Path "$p\localvault\lnk" -Target $j | Out-Null   # a link inside: removed, never followed
+  $line = Clear-ProfileState $p
+  $left = @(Get-ChildItem $p -Recurse -File | ForEach-Object { $_.FullName.Substring($p.Length + 1) } | Sort-Object)
+  $want = @('cryptographic_secret', 'modules\m.mod', 'nwn.ini', 'override\x.2da', 'settings.tml')
+  if (($left -join ',') -ne ($want -join ',')) { return "left: $($left -join ', ')" }
+  if (-not (Test-Path "$p\localvault") -or -not (Test-Path "$j\keep.txt") -or $line -notmatch '^profile state cleared: .*database') { return "folders, link target or line: $line" }
+  Remove-Item "$p\saves" -Recurse -Force; New-Item -ItemType Junction -Path "$p\saves" -Target $j | Out-Null
+  $e = Get-ThrowText { Clear-ProfileState $p }
+  ($e -match 'is a link' -and (Test-Path "$j\keep.txt")) | Test-Ok "junction: $e"
 }
 # FAILS WHEN: runner code calls a window-message, focus, cursor or synthetic-input API (one marked foreground hand-back allowed)
 T 'no_user_input_apis' {

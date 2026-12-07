@@ -74,6 +74,13 @@ class PolicyAdmission(unittest.TestCase):
         self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(policy=dict(self.policy, monitor='\\\\.\\DISPLAY9')))
         self.assertEqual('virtual_sdl_size_changed', self.code(size=(801, 600)))
 
+    # FAILS WHEN: the 21 MB exe is read and hashed again for the second admission of a batch or for a later batch
+    def test_exe_hashed_once(self):
+        sdl_admission.exe_image.cache_clear()
+        with mock.patch.object(sdl_admission.hashlib, 'sha256', wraps=hashlib.sha256) as sha:
+            self.admit(); self.admit(); self.admit()
+        self.assertEqual(1, sha.call_count)
+
     def test_primary_needs_allow_primary(self):
         self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(primary=True))
         self.assertEqual('virtual_sdl_monitor_not_admitted', self.code(policy=dict(self.policy, allow_primary=False), primary=True))

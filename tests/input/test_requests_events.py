@@ -2,8 +2,12 @@
 import contextlib
 import io
 import json
+import os
 import struct
+import subprocess
+import sys
 import unittest
+from unittest import mock
 
 from . import _support  # noqa: F401  (puts input/ on sys.path)
 import own_child  # noqa: E402
@@ -108,6 +112,49 @@ class HoldSchedule(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(1, sdl_input.main(json.dumps(bad)))
             self.assertEqual('sdl_input_hold_invalid', json.loads(out.getvalue())['error'])
+
+
+class BatchProtocol(unittest.TestCase):
+    # FAILS WHEN: a bot request's batches do not each go through own_child.run in order with their own answer line,
+    # a failed batch stops the later ones or turns them green, pause_ms is not waited or not bounded, or a bad request
+    # answers anything but one sdl_input_request_invalid line
+    def run_main(self, raw, answers):
+        seen, slept = [], []
+
+        def fake_run(argv, read):
+            seen.append(json.loads(read()))
+            return answers[len(seen) - 1], (0 if answers[len(seen) - 1]['ok'] else 1)
+        with mock.patch.object(own_child, 'run', fake_run), contextlib.redirect_stdout(io.StringIO()) as out:
+            code = sdl_input.main(raw, slept.append)
+        return code, [json.loads(ln) for ln in out.getvalue().splitlines()], seen, slept
+
+    def test_batches_in_order(self):
+        ok, bad = {'ok': True, 'result': {}}, {'ok': False, 'error': 'virtual_sdl_outside_client', 'submitted': False}
+        raw = json.dumps({'batches': [req(request_id='a'), req(action='key', key='End', request_id='b', pause_ms=150),
+                                      req(action='text', text='hi', request_id='c', pause_ms=-1), req(request_id='d')]})
+        code, lines, seen, slept = self.run_main(raw, [ok, bad, ok])
+        self.assertEqual(1, code)
+        self.assertEqual([True, False, False, True], [ln['ok'] for ln in lines])
+        self.assertEqual(['virtual_sdl_outside_client', 'sdl_input_pause_invalid'], [ln['error'] for ln in lines[1:3]])
+        self.assertEqual(['a', 'b', 'd'], [s['request_id'] for s in seen])
+        self.assertNotIn('pause_ms', seen[1])
+        self.assertEqual([0.0, 0.15, 0.0], slept)
+
+    def test_bad_request(self):
+        for raw in ('{nope', json.dumps({'batches': []}), json.dumps({'batches': [1]}), json.dumps([req()]),
+                    json.dumps({'batches': [req()] * 257}), 'x' * (sdl_input.MAX_BYTES + 1)):
+            code, lines, seen, _ = self.run_main(raw, [])
+            self.assertEqual((1, ['sdl_input_request_invalid'], []), (code, [ln['error'] for ln in lines], seen), raw[:40])
+
+
+class DpiAwareness(unittest.TestCase):
+    # FAILS WHEN: the injector process is not per-monitor DPI aware once its window probe exists (client sizes and
+    # monitor rects would be virtualized on a scaled display while the game client is per-monitor aware)
+    @unittest.skipUnless(os.name == 'nt', 'Windows only')
+    def test_probe_sets_per_monitor_v2(self):
+        code = 'import nwn_windows; print(nwn_windows.WindowsNwnProbe().dpi_awareness)'
+        out = subprocess.run([sys.executable, '-B', '-c', code], cwd=_support.ROOT / 'input', capture_output=True, text=True)
+        self.assertEqual('per_monitor_v2', out.stdout.strip(), out.stderr)
 
 
 class EntryProtocol(unittest.TestCase):

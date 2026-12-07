@@ -11,6 +11,7 @@ Journal: <profile>/.nwntf-input-journal.json; it refuses a duplicate request id 
 every request after an interrupted one whose outcome is unknown.
 """
 import ctypes as C
+import functools
 import hashlib
 import json
 import os
@@ -60,6 +61,14 @@ def admit_identity(snap, sha, policy_user_dir):
         raise ValueError('virtual_sdl_unqualified_executable')
 
 
+@functools.lru_cache(maxsize=1)
+def exe_image(path):
+    """(bytes, sha256) of the client exe, read once per injector process (one bot request, a few seconds): both
+    admissions of a batch and all batches share it. A changed image in memory still fails the function-bytes check."""
+    data = Path(path).read_bytes()
+    return data, hashlib.sha256(data).hexdigest()
+
+
 def admit_policy(p, snap):
     file = os.environ.get(POLICY_ENV, '')
     if not file or not Path(file).is_absolute():
@@ -80,8 +89,7 @@ def admit_policy(p, snap):
         raise ValueError('virtual_sdl_window_not_ready')
     if p['expected_client_size'] != list(snap.window.client_size):
         raise ValueError('virtual_sdl_size_changed')
-    data = Path(snap.executable_path).read_bytes()
-    sha = hashlib.sha256(data).hexdigest()
+    data, sha = exe_image(str(snap.executable_path))
     if sha != policy['executable_sha256']:
         raise ValueError('virtual_sdl_unqualified_executable')
     admit_identity(snap, sha, policy['user_dir'])

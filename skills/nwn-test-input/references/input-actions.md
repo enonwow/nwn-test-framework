@@ -51,8 +51,9 @@ DelayCommand(3.0, CheckOkEffect());   // StCheck of the effect, then StShot
 ```
 
 `sdl_requests.tsv` in the run folder has `seen_ms`, `after_ms`, `end_ms` per request. Size each delay from a real run:
-longer than `end_ms - seen_ms` plus the poll interval. Text requests send one injector call per key and chunk, so they
-take much longer than a click. Requests are served in id order, one at a time.
+longer than `end_ms - seen_ms` plus the poll interval. A text request sends 14 key batches and its text chunks (in one
+injector process, about 0.1 s per key event and character), so it takes much longer than a click. Requests are
+served in id order, one at a time.
 
 ## Dry fallback in the bot
 

@@ -1,5 +1,11 @@
 schema_version: "1.1"
 name: builds-test-copy
+description: |
+  NEEDS A REAL GAME (tag needs-game): graders 01-06 can pass offline on the synthetic modules/demo.mod; the run and
+  a PASS (grader 07) need nwntf.json pointing at an installed game, a script compiler and a module with the tags.
+tags: [nwn-test-framework, needs-game]
 expected_outcome: |
   Writes a smoke bot from examples/smoke-minimal, builds a test copy with make_test_mod.py, runs it with the
   runner and judges with result_from_log.py and log_errors.py; the source module is untouched.
+context:
+  scaffold_script: place-files.sh

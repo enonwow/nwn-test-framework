@@ -19,11 +19,12 @@ except ImportError:   # the mcp package is not installed
 class Server(unittest.TestCase):
     def setUp(self):
         self.runs = Path(tempfile.mkdtemp())
-        self.old = nwntf_mcp._runs
+        self.old, self.old_home = nwntf_mcp._runs, nwntf_mcp._home
         nwntf_mcp._runs = lambda: self.runs
+        nwntf_mcp._home = lambda: nwntf_mcp.ROOT
 
     def tearDown(self):
-        nwntf_mcp._runs = self.old
+        nwntf_mcp._runs, nwntf_mcp._home = self.old, self.old_home
         shutil.rmtree(self.runs, ignore_errors=True)
 
     def finished(self, fixture, exit_code=0):
@@ -43,7 +44,7 @@ class Server(unittest.TestCase):
 
     # FAILS WHEN: a server without a configured clone runs a tool instead of saying how to set it up
     def test_no_clone_is_explained(self):
-        old, nwntf_mcp.ROOT = nwntf_mcp.ROOT, self.runs
+        old, nwntf_mcp.ROOT, nwntf_mcp._home = nwntf_mcp.ROOT, self.runs, self.old_home
         try:
             with self.assertRaises(nwntf_mcp.ToolError) as caught:
                 nwntf_mcp.doctor()
