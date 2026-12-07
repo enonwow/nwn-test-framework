@@ -16,7 +16,11 @@ function Get-FrameName([string]$Kind, $A, $B, $C) {
   }
 }
 
-function Save-Frame([string]$Name) { [HW]::Shot($h, (Join-Path $Out $Name)) }
+# one frame; a failed save is kept in $script:frameFails ("name: reason") and fails the run (FAIL frame_save)
+function Save-Frame([string]$Name) {
+  if ([HW]::Shot($h, (Join-Path $Out $Name))) { return $true }
+  $script:frameFails = @($script:frameFails | Where-Object { $_ }) + "${Name}: $([HW]::LastShotError)"; $false
+}
 
 # one poll: the code to act on (0 = none). A code found away from the corner waits 1.2 s for the signal window to settle there.
 function Read-SignalCode {
@@ -55,7 +59,7 @@ function Invoke-SignalCode([int]$code, [int]$el) {
   else {
     # the client's SDL cursor starts where the user's cursor was: park the virtual mouse at the right edge before the first frame
     if ($Clicks -eq 'sdl' -and -not $script:sdlParked) { $script:sdlParked = $true; "park before the first frame: $(Send-Sdl move ($c.R - 40) ([int]($c.B / 2)) @{})"; Start-Sleep -Milliseconds 300 }
-    if (Save-Frame (Get-FrameName sig $code)) { "shot code $code at ${el}s" } else { "shot code $code at ${el}s FAILED (window rect)" }
+    if (Save-Frame (Get-FrameName sig $code)) { "shot code $code at ${el}s" } else { "shot code $code at ${el}s FAILED: $([HW]::LastShotError)" }
     if ($Clicks -eq 'sdl' -and $plan -and $plan."sig_$code") { Invoke-SdlSteps "sig_$code" $plan."sig_$code" 0 0 }
   }
 }

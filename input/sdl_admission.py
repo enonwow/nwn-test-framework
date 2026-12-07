@@ -7,8 +7,10 @@ Policy file (absolute path in NWNTF_INPUT_POLICY_FILE), JSON with exactly these 
 Independent of the caller, the clone's nwntf.json (tools/config.py) decides: the real process command
 line must hold `-userdirectory <dir>` with <dir> under profiles_dir and equal to the policy's user_dir,
 followed by `+TestNewModule <module>` or `+connect <address> [+password <pw>]` and nothing else, and the exe sha256 must be in qualified_exe_sha256 (or NWNTF_QUALIFY_RUN=1, the one-run qualify path).
-Journal: <profile>/.nwntf-input-journal.json; it refuses a duplicate request id and blocks
-every request after an interrupted one whose outcome is unknown.
+Journal: <profile>/.nwntf-input-journal.json; it refuses a duplicate request id and blocks every later request of
+the same client after one that may have left a button or key held (helper killed, or its release not accepted).
+A failure that left the input clean (refused before any event, or its release accepted) is state "failed" and does
+not block. A pending journal of a client that is gone (pid ended or reused by another process) is cleared.
 """
 import ctypes as C
 import functools
@@ -29,18 +31,31 @@ MUTEX_PREFIX = 'Local\\nwntf-input-'
 POLICY_KEYS = {'version', 'user_dir', 'executable_sha256', 'monitor', 'enabled'}
 
 
-def admit_journal(previous, identity, request_id):
+def alive(identity):
+    """True while the process of a journal identity runs: same pid AND same creation time (a pid can be reused)."""
+    import psutil
+    try:
+        created = psutil.Process(int(identity['pid'])).create_time()
+    except (psutil.Error, KeyError, ValueError, TypeError):
+        return False
+    return abs(created * 1e9 - int(identity.get('created_at_ns', 0))) < 1e7   # psutil gives float seconds
+
+
+def admit_journal(previous, identity, request_id, journal=JOURNAL_NAME):
     if previous and previous.get('identity') == identity:
         if previous.get('state') == 'pending':
-            raise ValueError('virtual_sdl_previous_outcome_unknown_restart_owned_client')
+            raise ValueError(f'virtual_sdl_previous_outcome_unknown_restart_owned_client: a button or key may still be '
+                             f'held in client pid {identity["pid"]}; end this run (the runner closes the client) and '
+                             f'start a new one; {journal} is removed at the end of the run')
         if request_id in previous.get('recent_requests', []):
             raise ValueError('virtual_sdl_duplicate_request_no_retry')
         return previous.get('recent_requests', [])[-31:]
-    if previous and previous.get('state') == 'pending':
-        import psutil
-        if psutil.pid_exists(previous['identity']['pid']):
-            raise ValueError('virtual_sdl_previous_process_must_be_closed')
-    return []
+    if previous and previous.get('state') == 'pending' and alive(previous.get('identity') or {}):
+        old = previous['identity']
+        raise ValueError(f'virtual_sdl_previous_process_must_be_closed: the client of an interrupted request still runs '
+                         f'(pid {old["pid"]}, created_at_ns {old.get("created_at_ns")}); close that process, or delete '
+                         f'{journal} if it is not a game client of this profile')
+    return []   # no journal, another client finished cleanly, or its client is gone: start a fresh journal
 
 
 def runner_arguments(args):
@@ -141,14 +156,20 @@ def virtual_guard(p, snap):
                 raise ValueError('virtual_sdl_journal_invalid')
             previous = json.loads(journal.read_text(encoding='utf-8'))
         identity = {'pid': snap.pid, 'created_at_ns': str(snap.created_at_ns)}
-        recent = admit_journal(previous, identity, request_id)
+        recent = admit_journal(previous, identity, request_id, journal)
         state = {'identity': identity, 'state': 'pending', 'recent_requests': recent + [request_id]}
 
         def save():
             with journal.open('w', encoding='utf-8') as f:
                 json.dump(state, f); f.flush(); os.fsync(f.fileno())
         save()
-        yield
+        try:
+            yield
+        except Exception as exc:
+            # nothing pushed, or the release of a pushed press accepted: the client holds no input, later requests may go
+            if not getattr(exc, 'submitted', False) or getattr(exc, 'input_clean', False):
+                state['state'] = 'failed'; save()
+            raise
         state['state'] = 'completed'; save()
     finally:
         if acquired: k.ReleaseMutex(h)

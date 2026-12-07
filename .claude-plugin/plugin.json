@@ -2,7 +2,10 @@
   "name": "nwn-test-framework",
   "version": "0.1.0",
   "description": "Skills and tools for automated tests of Neverwinter Nights: Enhanced Edition modules in the game client, with no use of the user's mouse or keyboard.",
+  "author": {"name": "nwn-test-framework contributors"},
+  "license": "MIT",
   "mcpServers": {
     "nwntf": {"command": "python", "args": ["${CLAUDE_PLUGIN_ROOT}/mcp_server/nwntf_mcp.py"]}
-  }
+  },
+  "experimental": {"evals": "skills"}
 }

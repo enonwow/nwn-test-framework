@@ -14,8 +14,8 @@ are taken from the folder of `nwntf.json`. One run per `address` at a time (a lo
 | `ready_regex` | with `start` | Line that says the module is loaded; it must appear in a file listed in `logs`. .NET regex (no `(?P<..>)`), must not match empty text |
 | `ready_timeout` | no | Seconds to wait for `ready_regex`, 1..3600, default 300 |
 | `stop` | with `start` | Stops the server; run only when this run started it. Then the `start` process tree is ended if it still runs |
-| `module_dir` + `module_name` | no, needs `start` | Copy the test module to `<module_dir>/<module_name>.mod` before `start` |
-| `deploy` | no, needs `start` | Instead of `module_dir`: a command line with `{mod}`, replaced by the quoted test module path. A `-Mod` path with `& \| < > ^ % ! " ( )` is refused |
+| `module_dir` + `module_name` | no, needs `start` | Copy the test module to `<module_dir>/<module_name>.mod` before `start`; `module_name` is 1..16 of letters, digits, `_ . -`; not together with `deploy` |
+| `deploy` | no, needs `start` | Instead of `module_dir`: a command line with `{mod}`, replaced by the quoted test module path (passed as `%NWNTF_MOD%`, so `& \| < > ^ ( )` and brackets are safe). Only a `-Mod` or `-Out` with a quote `"` is refused |
 | `database_dir` | with `-Clicks` | The server's campaign database folder as Windows sees it, for `StClick` requests (opened without SQLite locks: they do not work over a WSL or network share) |
 | `password` | no | The server's player password (its `-playerpassword`), given to the client as `+password` (no spaces or quotes). Printed as `***` |
 | `player_name` | no | Player name written into the profile, default `nwntf` |
@@ -26,8 +26,8 @@ The framework never installs or configures the server: the user's own scripts do
 ([server-scripts.md](server-scripts.md): minimal WSL `start.sh` / `status.sh` / `stop.sh`). The client reaches a WSL 2
 server over UDP only at the WSL address (NAT mode forwards TCP alone to `localhost`), hence `host_command`.
 
-`make_test_mod.py` writes the build id of each test copy into `st_boot` and into `<copy>.id`; with that file next to
-`-Mod` the join accepts only this build: `FAIL server: runs another build (<id>), not this test module` means the
+`make_test_mod.py` writes the build id of each test copy into `st_boot` and into `<copy>.id`; every run needs that
+file next to `-Mod`, and the join accepts only this build: `FAIL server: runs another build (<id>), not this test module` means the
 server was already up with another module (nothing is deployed to a running server). Stop it and run again.
 
 ## WSL example (placeholder paths)
@@ -63,7 +63,9 @@ server was already up with another module (nothing is deployed to a running serv
 - Wrong database credentials do not stop the server: NWNX_SQL retries for minutes before the module loads, so the run
   ends with `no log line matched ready_regex within <n> s` and `E [..] [NWNX_SQL] ... Reconnect attempt ... failed` lines in the log.
 
-## Docker example (placeholder paths)
+## Docker example (placeholder paths, untested)
+
+No Docker setup has been run with the framework. Tell the user this is a starting point, not a proven setup.
 
 ```
 "server": {

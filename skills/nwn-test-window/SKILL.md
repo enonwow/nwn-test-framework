@@ -23,7 +23,7 @@ StShot("<state_name>", "<window id>");   // StWindowOk first, then shot line + c
 ```
 
 - Wait >= 0.5 s after opening before `StShot` / `StWindowOk` (the geometry bind is filled by then); >= 1 s between shots.
-- Shot names: one token, no spaces; they appear in the log line `<P> shot <name> code <N>`.
+- Shot names: 1..40 characters of `A-Z a-z 0-9 _ . -` (else `FAIL shot_valid`); log line `<P> shot <name> code <N>`.
 - `StWindowOk` also catches a window that changed size between two checks of the same token
   (`FAIL window_fixed_size`). Call it before and after an action to prove the size stayed.
 - End with `StDone()`.
@@ -33,7 +33,7 @@ Details and code: [nui-windows.md](references/nui-windows.md). A complete exampl
 ## Run at each scale
 
 With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `scale` and `extra_args` are the runner
-parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
+parameters below), `run_status` until `VERDICT` (the runner's verdict), `run_frame` for every frame.
 
 ```
 powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile win -Module <name> -Mod <dst.mod> -Scale 1.0

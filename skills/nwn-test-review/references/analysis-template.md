@@ -6,12 +6,15 @@ Checked by `python tools/analysis_check.py <run folder> [--analysis <file>]`.
 ## Rules
 
 1. First non-empty line:
-   - `FAIL: none` only when `result.txt` ends in `RESULT PASS`, the runner appended no `FAIL <code>` /
-     `POSTCHECK FAIL <code>` line to `nwclientLog1.txt` and `tools/log_errors.py` finds nothing in any `nw*Log*.txt`
+   - `FAIL: none` only when line 1 of `result.txt` is `RESULT PASS ...`, the runner appended no `FAIL <code>` /
+     `POSTCHECK FAIL <code>` line to the bot log (`nwclientLog1.txt`; `nwserverLog1.txt` in server mode) and
+     `tools/log_errors.py` finds nothing in any `nw*Log*.txt`
      (script errors land in `nwengineLog.txt`);
    - otherwise `FAIL: <the FAIL lines>`, separated by `; `: the bot's FAIL lines and the `RESULT FAIL ...` line,
      every runner code (`bot_checks`, `input_refused`, `client_exited`, `missing_shots`, ...) and `LOGERR FAIL ...`.
-   - No `result.txt` is a failure: run `tools/result_from_log.py` first.
+   - No `result.txt` (or one without `module_sha256=<64 hex>`) is a failure: run the test again with
+     `runner/run.ps1`; `tools/result_from_log.py` writes only the bot's `bot_result.txt`. A run made with `-Baseline`:
+     `analysis_check.py <run folder> --baseline <that file>`.
 2. A run line (free text, not checked): date, module file and sha256, UI scale, client size, `-Clicks` mode.
 3. A table with the header `frame | shows | verdict`:
    - one row per frame file in the run folder: `sig_*.png`, `click_*.png` except `*_before.png`, `burst_*.png`;
@@ -39,7 +42,7 @@ Run: shop_test.mod sha256 3f2a...c9, UI 1.0, 1280 x 960, -Clicks dry
 | sig_1.png | shop window open, empty basket, 6 items in the list | ok |
 | sig_2.png | item 2 selected, detail panel with price 40 | D1 |
 | click_1_buy.png | confirmation popup after Buy | D2, D3 |
-| burst_0.png | popup closed, basket shows 1 item | ok |
+| burst_1.png | popup closed, basket shows 1 item | ok |
 
 ## Defects
 
@@ -50,4 +53,5 @@ Run: shop_test.mod sha256 3f2a...c9, UI 1.0, 1280 x 960, -Clicks dry
 | D3 | click_1_buy.png | popup, top left | popup 10 px outside the parent window |
 ```
 
-The example passes `analysis_check.py` with these four frames and a `result.txt` ending in `RESULT PASS`.
+The example passes `analysis_check.py` with these four frames and a `result.txt` whose line 1 is
+`RESULT PASS ... module_sha256=<64 hex> ...`.

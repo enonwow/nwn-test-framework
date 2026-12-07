@@ -12,9 +12,11 @@ is [skills/nwn-test/references/config.md](../skills/nwn-test/references/config.m
 
 In short:
 
-- `nwn_root`, `nwn_home`: the game install and the game home folder (HAK and TLK files are hard-linked from it).
-- `script_compiler`: neverwinter.nim `nwn_script_comp` or `mg`.
-- `test_monitor`: `primary` (default) or a display name. On the primary monitor the user's real mouse over the test
-  window also reaches the game; a second monitor gives cleaner runs.
+- `nwn_root`, `nwn_home`: the game install (the folder with `bin/win32/nwmain.exe`) and the game home folder (the one
+  with `hak/`, `tlk/`, `modules/`; `-LinkHak` / `-Tlk` hard-link from it, so `profiles_dir` should be on its volume).
+- `script_compiler`: neverwinter.nim `nwn_script_comp` (or the optional `mg`); see [SETUP.md](SETUP.md#script-compiler).
+- `test_monitor`: `primary` or a display name such as `\\.\DISPLAY2` (the key is required). On the primary monitor
+  the user's real mouse over the test window also reaches the game; a second monitor gives cleaner runs.
 - `qualified_exe_sha256`: game builds admitted for real input; empty = input injection refused.
-- `profiles_dir`, `runs_dir`: test profiles and run folders, relative to the repository root.
+- `profiles_dir`, `runs_dir`: test profiles and run folders, relative to the folder of `nwntf.json`; not a drive
+  root, not inside each other or the game folders. Every key except `server` is required.

@@ -3,7 +3,8 @@
 Usage: python tools/secret_scan.py [repo root] [--deny <file>]
   --deny  a private list kept OUTSIDE this repository, one case-insensitive term per line ('#' = comment).
 Output: "SCAN FAIL <file>:<line>: <rule>" per finding (the matched text is never printed),
-        then "SCAN PASS|FAIL files=<n> findings=<n>". Exit code: 0 = pass, 1 = findings.
+        then "SCAN PASS|FAIL files=<n> findings=<n>". Exit code: 0 = pass, 1 = findings, 2 = usage error or no files
+        scanned (a gate that scanned nothing fails). --help prints this text and scans nothing.
 A line that must keep a match carries the marker "scan-ok: <reason>" (code and docs only, never for secrets).
 """
 import re
@@ -70,14 +71,23 @@ def scan_file(root, name, deny):
 
 def main(argv):
     args = argv[1:]
+    if '--help' in args or '-h' in args:
+        print(__doc__.strip())
+        return 0
     deny = []
     if '--deny' in args:
         at = args.index('--deny')
+        if at + 1 >= len(args) or not Path(args[at + 1]).is_file():
+            print('SCAN FAIL usage: --deny needs an existing file (see --help)')
+            return 2
         deny = load_deny(args[at + 1])
         del args[at:at + 2]
+    if len(args) > 1 or (args and args[0].startswith('-')):
+        print(f'SCAN FAIL usage: unknown arguments {args} (see --help)')
+        return 2
     root = Path(args[0]) if args else Path(__file__).resolve().parents[1]
     files = repo_files(root)
-    if not files:   # a gate that scanned nothing must not pass (wrong root, --help)
+    if not files:   # a gate that scanned nothing must not pass (wrong root)
         print(f'SCAN FAIL no files under {root}')
         return 2
     findings = [(name, line, rule) for name in files for line, rule in scan_file(root, name, deny)]

@@ -3,7 +3,7 @@
 Usage: python tools/click_marks.py <run folder> [--log <client log>]
   --log  the client log with the bot's lines (default <run folder>/nwclientLog1.txt)
 Reads "click <id> <name> at x,y[ <text>][ to x2,y2]" lines (StClick), draws a cross (and the drag
-line) on <run folder>/click_<id>_<name>.png, writes <run folder>/marks/<id>_<name>.png and a contact
+line) on <run folder>/click_<id>_<name>.png, writes <run folder>/marks/<id, 2 digits>_<name>.png and a contact
 sheet marks/sheet.png with a 200 x 120 crop around each point, to see that every click hits its control.
 Output: "MARKS MISSING <file>" per missing shot, then "MARKS PASS|FAIL clicks=<n> marked=<n>".
 Exit code: 0 = every click shot marked, 1 = a shot is missing, 2 = usage, unreadable log or no Pillow.

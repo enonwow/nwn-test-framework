@@ -1,4 +1,6 @@
 """Both push gates must reject a planted problem before their PASS counts. Run: python -m unittest discover tests"""
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -7,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+import repo_files  # noqa: E402
 import secret_scan  # noqa: E402
 import size_check  # noqa: E402
 
@@ -84,10 +87,26 @@ class SizeCheck(unittest.TestCase):
         skill = '---\nname: x\ndescription: Use when testing.\n---\nbody\n'
         self.assertEqual([], size_check.problems(tree({'skills/x/SKILL.md': skill, 'tools/a.py': 'x = 1\n'}), LIMITS))
 
+    # FAILS WHEN: a gate that scanned no file passes
     def test_gate_that_scanned_nothing_fails(self):
         for gate in (secret_scan, size_check):
-            self.assertEqual(2, gate.main(['x', '--help']), gate.__name__)
-            self.assertEqual(2, gate.main(['x', str(tree({}))]), gate.__name__)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(2, gate.main(['x', str(tree({}))]), gate.__name__)
+
+    # FAILS WHEN: --help scans instead of printing a short usage with exit 0, or a bad argument (--deny without a
+    # file, an unknown switch) gives a traceback or a scan instead of a usage error
+    def test_help_and_usage(self):
+        for gate in (secret_scan, size_check, repo_files):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(0, gate.main(['x', '--help']), gate.__name__)
+            self.assertLessEqual(len(out.getvalue().splitlines()), 20, gate.__name__)
+            self.assertIn('Usage:', out.getvalue(), gate.__name__)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(2, gate.main(['x', '--bogus']), gate.__name__)
+        for args in (['--deny'], ['--deny', str(ROOT / 'no-such-deny-list.txt')]):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(2, secret_scan.main(['x', *args]))
+            self.assertIn('usage', out.getvalue())
 
 
 if __name__ == '__main__':

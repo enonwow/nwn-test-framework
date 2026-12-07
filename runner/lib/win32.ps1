@@ -20,11 +20,12 @@ public static class HW {
   }
   // client area only, full resolution (a covered or background window still renders). A client rect briefly outside the
   // window rect (resize, minimise) throws: retry 10 x 100 ms, then give up on this one shot without throwing.
+  public static string LastShotError = "";   // why the last failed Shot failed (the run log names it)
   public static bool Shot(IntPtr h, string path) {
     for (int t = 0; t < 10; t++) {
       try { int dx, dy, cw, ch; using (var b = Grab(h, out dx, out dy, out cw, out ch))
             using (var cb = b.Clone(new Rectangle(dx, dy, cw, ch), b.PixelFormat)) cb.Save(path); return true; }
-      catch { System.Threading.Thread.Sleep(100); }
+      catch (Exception e) { LastShotError = e.GetType().Name + ": " + e.Message; System.Threading.Thread.Sleep(100); }
     }
     return false;
   }
@@ -75,7 +76,8 @@ public static class HW {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  public static uint FgPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
+  public static uint FgPid() { return WinPid(GetForegroundWindow()); }
+  public static uint WinPid(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
   // QPC microseconds: same base as the server's GetMicrosecondCounter()
   public static long Us() { return (long)(Stopwatch.GetTimestamp() * 1000000.0 / Stopwatch.Frequency); }
   // start a process whose first window is shown without activation (STARTF_USESHOWWINDOW + SW_SHOWNOACTIVATE)

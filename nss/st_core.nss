@@ -32,6 +32,16 @@ void StCheck(string sName, int bOk, string sInfo = "")
     SetLocalInt(GetModule(), "ST_N", GetLocalInt(GetModule(), "ST_N") + 1);
 }
 
+// TRUE when s is 1..40 characters of A-Z a-z 0-9 _ . - (a shot or request name becomes part of a file name).
+int StNameOk(string s)
+{
+    int n = GetStringLength(s), i;
+    if(n < 1 || n > 40) return FALSE;
+    for(i = 0; i < n; i++)
+        if(FindSubString("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-", GetSubString(s, i, 1)) < 0) return FALSE;
+    return TRUE;
+}
+
 // Logs the SUMMARY line (checks run, FAIL count) without the done signal.
 void StSummary()
 {

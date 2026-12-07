@@ -104,9 +104,9 @@ T 'server_join' {
 T 'server_run_result' {
   $d = Join-Path $tmp 'srvres'; New-Item -ItemType Directory $d | Out-Null
   Set-Content (Join-Path $d 'nwclientLog1.txt') '[t] client only'
-  Set-Content (Join-Path $d 'nwserverLog1.txt') "[t] XLOG shot a code 1`n[t] XLOG FAIL b | why"
+  Set-Content (Join-Path $d 'nwserverLog1.txt') "[t] XLOG shot a code 1`n[t] XLOG FAIL b | why`n[t] XLOG SUMMARY 1 checks, 1 FAIL"
   $r = Get-RunResult $d '' $true 1 $false 0 0 '' 'no log line matched ready_regex' 'nwserverLog1.txt'
-  (($r.Lines -match '^POSTCHECK FAIL missing_shots: 1 of 1') -and ($r.Lines -match '^FAIL bot_checks: 1 FAIL line\(s\) of the bot in nwserverLog1.txt') -and
+  (($r.Lines -match '^POSTCHECK FAIL missing_shots: 1 of 1') -and ($r.Lines -match '^FAIL bot_checks: RESULT FAIL checks=1 fail=1') -and
     ($r.Lines -match '^FAIL server: no log line matched')) | Test-Ok "got: $($r.Lines -join ' / ')"
 }
 # FAILS WHEN: a deploy that exits non-zero or times out, or a module copy that fails, still lets start run (the server
@@ -122,17 +122,18 @@ T 'server_deploy_fail_stops_start' {
   $st = Start-NwntfServer (New-Srv ($base + @{ deploy = 'x {mod}' })) $mod $o
   ($st.Fail -match 'deploy command did not end within .*server_deploy.log' -and -not $st.Started -and -not (Test-Path "$o\started.txt")) | Test-Ok "timeout: $($st.Fail)"
 }
-# FAILS WHEN: a -Mod path (or -Out) with cmd.exe syntax reaches a cmd.exe line, or {mod} is put in unquoted (a path with
-# spaces breaks; a config that already quotes "{mod}" keeps working)
+# FAILS WHEN: a -Mod path or -Out with cmd.exe syntax (& ^ ! % ( ) spaces, as in "Program Files (x86)") runs anything
+# but the configured command, is refused, or a quote is accepted; {mod} unquoted or "{mod}" in the config both work
 T 'server_cmd_injection' {
   $cfg = [pscustomobject]@{ server = (New-Srv @{ deploy = 'copy {mod} x' }) }
-  foreach ($bad in 'C:\a&calc.mod', 'C:\a|b.mod', 'C:\a%PATH%.mod', 'C:\a"b.mod', 'C:\a(b).mod', 'C:\a^b.mod', 'C:\a!b!.mod', 'C:\a>b.mod') {
-    if ((Get-ThrowText { Get-ServerConfig $cfg $tmp $bad '' }) -notmatch '^FAIL server: -Mod path has a character cmd.exe interprets') { return "not refused: $bad" }
-  }
-  if ((Get-ThrowText { Get-ServerConfig $cfg $tmp 'C:\ok.mod' 'run&x' }) -notmatch '^FAIL server: -Out has a character') { return 'bad -Out not refused' }
-  $o = Join-Path $tmp 'dep space'; New-Item -ItemType Directory $o | Out-Null; $mod = Join-Path $o 'my test.mod'; Set-Content $mod 'SPACE'
-  foreach ($line in "copy /y {mod} `"$o\d1.mod`"", "copy /y `"{mod}`" `"$o\d2.mod`"") { Publish-TestModule (New-Srv @{ deploy = $line }) $mod $o | Out-Null }
-  ((Get-Content "$o\d1.mod") -eq 'SPACE' -and (Get-Content "$o\d2.mod") -eq 'SPACE') | Test-Ok 'deploy with a spaced path'
+  if ((Get-ThrowText { Get-ServerConfig $cfg $tmp 'C:\a"b.mod' '' }) -notmatch '^FAIL server: -Mod path has a quote') { return 'quote in -Mod not refused' }
+  if ((Get-ThrowText { Get-ServerConfig $cfg $tmp 'C:\ok.mod' 'C:\r"x' }) -notmatch '^FAIL server: -Out has a quote') { return 'quote in -Out not refused' }
+  $o = Join-Path $tmp 'dep space (x86) a&echo pwned&^!x!%OS%'; New-Item -ItemType Directory $o | Out-Null
+  if ((Get-ThrowText { Get-ServerConfig $cfg $tmp "$o\m.mod" $o }) -match '^FAIL server: -(Mod|Out)') { return 'a path with ( ) & ^ ! % refused' }
+  $mod = Join-Path $o 'my t&echo pwned(1)^%OS%!x!.mod'; Set-Content -LiteralPath $mod 'SPACE'
+  foreach ($line in "copy /y {mod} `"$tmp\d1.mod`"", "copy /y `"{mod}`" `"$tmp\d2.mod`"") { Publish-TestModule (New-Srv @{ deploy = $line }) $mod $o | Out-Null }
+  $log = Get-Content -LiteralPath "$o\server_deploy.log" -Raw
+  ((Get-Content "$tmp\d1.mod") -eq 'SPACE' -and (Get-Content "$tmp\d2.mod") -eq 'SPACE' -and $log -notmatch 'pwned') | Test-Ok "deploy: $log"
 }
 # FAILS WHEN: a command that times out, or a start command stopped at the end, leaves its child processes running (on
 # PowerShell 5.1 Process.Kill() ends cmd.exe only)
@@ -208,4 +209,13 @@ T 'profile_linkhak_cut_name' {
   Set-Content "$home0\hak\abcdefghijklmnopqr.hak" 'H'; Set-Content "$tmp\m16.mod" 'M'
   Add-ProfileContent $p 'm' "$tmp\m16.mod" @() @('abcdefghijklmnopqr') @() $home0
   ((Test-Path "$p\hak\abcdefghijklmnopqr.hak") -and (Get-Content "$p\hak\abcdefghijklmnop.hak") -eq 'H') | Test-Ok 'cut name missing'
+}
+
+# FAILS WHEN: a server-mode client is closed with WM_CLOSE (nwmain 89.8193.37 crashes on that exit while joined: a crash
+# report on every server run) instead of being ended at once; stand-in: a copy of ping.exe named nwmain.exe
+T 'server_client_killed' {
+  $exe = Join-Path $tmp 'nwmain.exe'; Copy-Item "$env:SystemRoot\System32\PING.EXE" $exe
+  $pr = Start-Process $exe '-n 30 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep -Milliseconds 300
+  $t = [Diagnostics.Stopwatch]::StartNew(); Stop-Client $pr $true; $ms = $t.ElapsedMilliseconds
+  ($pr.HasExited -and $ms -lt 1500) | Test-Ok "exited $($pr.HasExited) after $ms ms"
 }

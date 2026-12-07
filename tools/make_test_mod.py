@@ -13,8 +13,10 @@ Scripts with a main() are compiled into the copy with script_compiler from the c
 (neverwinter.nim nwn_script_comp, or mg.exe via "mg --json compile"). The source module is never
 modified (checked by SHA-256 before and after). Refused: a module that already is a test copy, and a
 module that already has a script (.nss or .ncs) named like a framework script, st_boot or a bot.
-Output: "MAKE PASS <out> scripts=<n> entry=<resref> original=<resref|-> id=<build id>" or "MAKE FAIL <reason>"
-followed by the compiler output. Exit code: 0 = built, 1 = compile or build error, 2 = usage/config.
+Output: "MAKE PASS <out> scripts=<n> entry=<resref> original=<resref|-> id=<build id> haks=<a,b|-> tlk=<name|->"
+(the HAKs and custom TLK the module loads: the test profile needs them, runner/run.ps1 -Hak / -LinkHak / -Tlk)
+or "MAKE FAIL <reason>" followed by the compiler output. Exit code: 0 = built, 1 = compile or build error, 2 = usage/config.
+python tools/make_test_mod.py --content <file.mod>: prints "CONTENT haks=<a,b|-> tlk=<name|->" only (runner/run.ps1).
 """
 import argparse
 import hashlib
@@ -111,6 +113,27 @@ def compile_mg(compiler, cfg, out_path, wanted):
     return report
 
 
+def module_content(ifo):
+    """(HAK names, custom TLK name or '') that module.ifo makes the game load (Mod_HakList, the older Mod_Hak,
+    Mod_CustomTlk)."""
+    row = ifo.field('Mod_HakList')
+    haks = [gff.get_string(st, 'Mod_Hak') for st in (row[2] if row and row[1] == gff.LIST else [])]
+    haks = [h for h in haks + [gff.get_string(ifo, 'Mod_Hak')] if h]
+    return haks, gff.get_string(ifo, 'Mod_CustomTlk') or ''
+
+
+def content_of(path):
+    """module_content of a .mod file."""
+    raw = erf.read(path).find('module', IFO)
+    if raw is None:
+        raise BuildError('module.ifo not found in the module')
+    return module_content(gff.parse(raw)[1])
+
+
+def content_text(haks, tlk):
+    return f'haks={",".join(haks) or "-"} tlk={tlk or "-"}'
+
+
 def build(src, bots, entry, out, cfg):
     """Writes the test module; returns (scripts added, original handler, build id)."""
     src, out = Path(src).resolve(), Path(out).resolve()
@@ -162,10 +185,18 @@ def main(argv):
     ap.add_argument('--entry')
     ap.add_argument('--out')
     ap.add_argument('--config')
+    ap.add_argument('--content')
     ap.add_argument('--help', '-h', action='store_true')
     args, rest = ap.parse_known_args(argv[1:])
     if args.help:
         print(__doc__.strip())
+        return 0
+    if args.content:
+        try:
+            print('CONTENT ' + content_text(*content_of(args.content)))
+        except (BuildError, erf.ErfError, gff.GffError, OSError) as exc:
+            print(f'CONTENT FAIL {exc}')
+            return 2
         return 0
     if rest or not (args.module and args.bot and args.entry and args.out):
         print('MAKE FAIL usage: --module, --bot, --entry and --out are required (see --help)')
@@ -201,7 +232,8 @@ def main(argv):
         print(f'MAKE FAIL {error}')
         return 1
     sidecar.write_text(bid + '\n', encoding='ascii')
-    print(f'MAKE PASS {args.out} scripts={len(names)} entry={args.entry.lower()} original={original or "-"} id={bid}')
+    print(f'MAKE PASS {args.out} scripts={len(names)} entry={args.entry.lower()} original={original or "-"} id={bid} '
+          + content_text(*content_of(args.out)))
     return 0
 
 

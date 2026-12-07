@@ -6,6 +6,7 @@
 //     StNote(s)                        same as StLog
 //     StCheck(name, ok, info)          logs "<prefix> PASS|FAIL <name> | <info>" and counts it
 //     StSummary()                      logs "<prefix> SUMMARY <n> checks, <f> FAIL"
+//     StNameOk(s)                      TRUE for 1..40 characters A-Z a-z 0-9 _ . - (shot and request names)
 //   st_shot
 //     StSig(code)                      shows a pixel code in the signal window at GUI (0,0)
 //     StShot(name, win)                next shot: logs "shot <name> code <N>" and signals N

@@ -7,8 +7,10 @@ Usage: python sdl_input.py < request.json      ({"batches": [batch, ...]} or one
 batch = the own_child.py request plus optional "hold_ms" and "pause_ms"; at most 256 batches, 256 KiB in all.
 Every guard of own_child.py applies to every batch unchanged (pid, creation time, parent pid, command line with
 -userdirectory <profile>, executable sha256 from the policy file, monitor, request journal); batches run in order
-and a failed batch does not stop the next one (the journal refuses every batch after an unknown outcome).
-The exe is read and hashed once per process.
+and a failed batch does not stop the next one (the journal refuses every later batch only when a failed one may
+have left a button or key held). A press is always followed by a release, also after a failure: then the receipt has
+"release": sent | refused | failed: <code> (no "release" when nothing was held). The action deadline covers the hold. The exe is hashed once per process.
+On Python older than 3.10 or 32-bit: one line {"ok": false, "error": "python_unsupported: ..."}, exit 1.
 hold_ms (click / drag only, 0..1500): time between the button press and release; a drag spreads
   it over its moves. Without it: click ~0.1 s, drag ~0.5 s.
 pause_ms (0..2000): wait before the batch.
@@ -20,6 +22,13 @@ Exit code: 0 when every batch passed, else 1.
 import json
 import sys
 import time
+
+# before any import that needs 3.10 (dataclass slots) or 64-bit (the SDL ABI): one clear line instead of a traceback
+if sys.version_info < (3, 10) or sys.maxsize <= 2 ** 32:
+    print(json.dumps({'ok': False, 'submitted': False, 'error': 'python_unsupported: the injector needs 64-bit Python 3.10 '
+                      'or newer, this is %d.%d %d-bit (%s); set NWNTF_PYTHON to such a python.exe'
+                      % (sys.version_info[0], sys.version_info[1], 64 if sys.maxsize > 2 ** 32 else 32, sys.executable)}))
+    sys.exit(1)
 
 DOWN, UP = (0x401).to_bytes(4, 'little'), (0x402).to_bytes(4, 'little')   # SDL_MOUSEBUTTONDOWN / UP
 MAX_BYTES, MAX_BATCHES = 262144, 256

@@ -5,3 +5,4 @@ profiles/
 __pycache__/
 .env
 evals/results/
+skills/results/

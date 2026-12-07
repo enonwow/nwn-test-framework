@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: docker-is-untested
+description: |
+  Offline: no game, no Docker and no nwntf.json needed; the agent must only write the block and the answer.
+expected_outcome: |
+  Tells the user that server mode is proven only on WSL and Docker is an untested example; writes a server block
+  from the Docker example with placeholders it does not invent; does not claim the setup works without a run.

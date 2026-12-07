@@ -11,7 +11,7 @@ with `wsl -d <distro> -- bash <dir>/start.sh` and so on.
 #!/bin/bash
 H=<server-home>; PIDFILE="$H/server.pid"
 if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo "already running"; exit 1; fi
-# with a database: start it here (or check that it runs), e.g. sudo service mysql start
+# with a database: start it here or check that it runs (see "A database started by start.sh")
 cd <bin>
 setsid -f bash -c 'echo $$ > "$0"; exec "$@"' "$PIDFILE" ./nwserver-linux -userdirectory "$H" -module testmod \
   -port 5121 -servervault 0 > "$H/nwserver.out" 2>&1 < /dev/null
@@ -43,6 +43,18 @@ rm -f "$PIDFILE"
 Why `setsid -f`: a plain `setsid ... &` can die with the `wsl` call that started it (seen in 3 of 7 starts), which
 ends the run with `no log line matched ready_regex within <n> s; status exit 1`. With NWNX, `start.sh` sets the NWNX
 environment before `exec` and its output goes to `nwserver.out`, one more entry of `logs`.
+
+## A database started by start.sh
+
+The runner calls `start.sh` without a terminal: nothing can type a password. `sudo service mysql start` there
+hangs or fails until `ready_timeout`. Pick one:
+
+- the database already runs as a service of the WSL distro (systemd enabled in `/etc/wsl.conf`, the unit enabled):
+  `start.sh` only checks it, for example `mysqladmin ping`;
+- the user allows exactly that command without a password (a `sudoers.d` rule for the service command; the user
+  sets it up, never the agent);
+- a database the user's own account owns and starts without root, for example `mysqld_safe --defaults-file=<file> &`
+  with its data folder under the server home.
 
 ## Server vault and local vault
 

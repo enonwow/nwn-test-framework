@@ -3,13 +3,14 @@
 # cmd.exe, output in <Out>\server_<what>.log), copies the test module, reads the server logs and joins with the client.
 
 $ServerMarker = 'NWNTF client entered'   # st_boot (tools/make_test_mod.py) logs it, with the build id, when a client enters
-$CmdUnsafe = '[&|<>^%!"()]'   # characters cmd.exe interprets in a line (also inside quotes: % and ")
 
-# the "server" block, checked by tools/config.py (the one validator of nwntf.json). Values from the command line or MCP
-# that reach a cmd.exe line (-Mod through deploy's {mod}, -Out through the output redirect) must not carry cmd syntax.
+# the "server" block, checked by tools/config.py (the one validator of nwntf.json). Paths from the command line or MCP
+# never become cmd.exe text: they reach the line as "%NWNTF_MOD%" / "%NWNTF_CMD_LOG%", environment variables of that one
+# command, expanded inside quotes, where & | < > ^ ( ) are plain characters and % is not expanded again. Only a quote
+# could end the quoting (Windows paths cannot hold one): refused.
 function Get-ServerConfig($Cfg, [string]$Repo, [string]$Mod = '', [string]$OutPart = '') {
-  if ($Cfg.server.deploy -and $Mod -match $CmdUnsafe) { throw "FAIL server: -Mod path has a character cmd.exe interprets (& | < > ^ % ! `" ( )); server.deploy puts it into a cmd.exe line: $Mod" }
-  if ($OutPart -match $CmdUnsafe) { throw "FAIL server: -Out has a character cmd.exe interprets (& | < > ^ % ! `" ( )); the command output goes there through cmd.exe: $OutPart" }
+  if ($Mod.Contains('"')) { throw "FAIL server: -Mod path has a quote character: $Mod" }
+  if ($OutPart.Contains('"')) { throw "FAIL server: -Out has a quote character: $OutPart" }
   $o = & $NwntfPython -B (Join-Path $Repo 'tools\config.py') 2>&1 | Out-String
   if ($LASTEXITCODE) { throw "server mode: $($o.Trim())" }
   if (-not $Cfg.server) { throw 'server mode needs a "server" block in nwntf.json (skills/nwn-test-server/SKILL.md)' }
@@ -29,10 +30,12 @@ function Set-ServerPlayer($Srv, [string]$P) {
 }
 
 # one configured command line, run hidden as cmd.exe /c (line) with its output in <Out>\server_<What>.log (a redirect in
-# the line itself still wins); returns the process
-function Start-ServerCommand([string]$What, [string]$Line, [string]$Out) {
-  $psi = New-Object Diagnostics.ProcessStartInfo 'cmd.exe', "/d /s /c `"($Line) > `"$Out\server_$What.log`" 2>&1`""
+# the line itself still wins); $Env: more environment variables of this command only. Returns the process.
+function Start-ServerCommand([string]$What, [string]$Line, [string]$Out, [hashtable]$Env = @{}) {
+  $psi = New-Object Diagnostics.ProcessStartInfo 'cmd.exe', "/d /v:off /s /c `"($Line) > `"%NWNTF_CMD_LOG%`" 2>&1`""
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.EnvironmentVariables['NWNTF_CMD_LOG'] = "$Out\server_$What.log"
+  foreach ($k in $Env.Keys) { $psi.EnvironmentVariables[$k] = $Env[$k] }
   [Diagnostics.Process]::Start($psi)
 }
 
@@ -44,8 +47,8 @@ function Stop-ProcessTree($Proc) {
 }
 
 # a command that ends by itself (status, stop, deploy, host): its exit code, -1 when it did not end in $Seconds (killed)
-function Invoke-ServerCommand([string]$What, [string]$Line, [string]$Out, [int]$Seconds = 120) {
-  $p = Start-ServerCommand $What $Line $Out
+function Invoke-ServerCommand([string]$What, [string]$Line, [string]$Out, [int]$Seconds = 120, [hashtable]$Env = @{}) {
+  $p = Start-ServerCommand $What $Line $Out $Env
   if (-not $p.WaitForExit($Seconds * 1000)) { Stop-ProcessTree $p; return -1 }
   $p.ExitCode
 }
@@ -100,7 +103,7 @@ function Get-ServerAddress($Srv, [string]$Out) {
 # module_dir\<module_name>.mod. Throws when it did not get there (the server must not start on an old module).
 function Publish-TestModule($Srv, [string]$Mod, [string]$Out) {
   if ($Srv.deploy) {
-    $e = Invoke-ServerCommand deploy $Srv.deploy.Replace('"{mod}"', '{mod}').Replace('{mod}', "`"$Mod`"") $Out
+    $e = Invoke-ServerCommand deploy $Srv.deploy.Replace('"{mod}"', '{mod}').Replace('{mod}', '"%NWNTF_MOD%"') $Out 120 @{ NWNTF_MOD = $Mod }
     if ($e -eq -1) { throw "deploy command did not end within 120 s, killed (see server_deploy.log)" }
     if ($e) { throw "deploy command exited with $e (see server_deploy.log)" }
     return 'deploy exit 0'
@@ -164,13 +167,15 @@ function Invoke-ServerJoin($Mark, [int]$Seconds, [string]$Scale, [double]$FirstA
   $u = [double]$Scale
   $px = [int]($c.R / 2 + 102 * $u); $py = [int]($c.B / 2 + 232 * $u)   # Play: centre + (102, 232) x UI scale (EE 8193.37 list)
   $kinds = 'plain', 'plain', 'window', 'window', 'key', 'key'
-  $r = @{ Ok = $false; Lines = @(); Fail = '' }; $k = 0; $next = $FirstAt
+  $r = @{ Ok = $false; Lines = @(); Fail = '' }; $k = 0; $next = $FirstAt; $fail0 = $script:sdlFail
   $t = [Diagnostics.Stopwatch]::StartNew()
   while ($t.Elapsed.TotalSeconds -lt $Seconds -and -not $proc.HasExited) {
     $ids = @([regex]::Matches((Read-LogSince $Mark), "$ServerMarker ?(\w*)") | ForEach-Object { $_.Groups[1].Value })
     $other = @($ids | Where-Object { $_ -ne $Id })
     if ($Id -and $other.Count) { $r.Fail = "runs another build ($(if ($other[0]) { $other[0] } else { 'no id' })), not this test module"; $r.Lines += "join: $($r.Fail)"; return $r }
     if ($ids.Count -or (-not $Id -and [HW]::Code($h, 1) -gt 0)) {
+      # a join attempt whose batch failed (client not ready yet) is no input_refused once the client is in
+      if ($script:sdlFail -gt $fail0) { $r.Lines += "join: $($script:sdlFail - $fail0) failed batch(es) of earlier attempts not counted (entered)"; $script:sdlFail = $fail0 }
       $r.Ok = $true; $r.Lines += Send-Sdl move ($c.R - 40) ([int]($c.B / 2)) @{}   # the virtual mouse off the world
       $r.Lines += "join: entered after $k attempt(s), $([int]$t.Elapsed.TotalSeconds) s (last: $(if ($k) { $kinds[($k - 1) % 6] } else { 'none' }))"; return $r
     }

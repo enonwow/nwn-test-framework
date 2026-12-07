@@ -25,7 +25,8 @@ filled with one colour; the runner reads the client pixel (25,25) about every 40
 
 ## Files in the run folder
 
-Default folder: `<runs_dir>/<module>_<profile>_ui<scale>_<width>x<height>`, emptied at the start of every run.
+Default folder: `<runs_dir>/<module>_<profile>_ui<scale>_<width>x<height>`, emptied at the start of every run when it
+is new, empty or holds the runner's marker `.nwntf-run` (else refused: docs/LIMITS.md, Run folders).
 
 | File | Written when |
 |---|---|
@@ -37,15 +38,17 @@ Default folder: `<runs_dir>/<module>_<profile>_ui<scale>_<width>x<height>`, empt
 | `click_<id>_<name>_before.png` | the frame before the events, `-Clicks sdl` |
 | `<key>_<k>_<shot>_before.png`, `..._after.png` | each step of an `-SdlPlan` batch |
 | `sdl_requests.tsv` | `-Clicks sdl`: id, name, seen_ms, after_ms, end_ms per request |
-| `nwclientLog1.txt`, `nwengineLog*.txt` | copied from the profile at the end; the runner appends its result lines |
-| `result.txt` | written by `tools/result_from_log.py`, not by the runner |
+| `nwclientLog1.txt`, `nwengineLog*.txt` | copied from the profile at the end; the runner appends its result lines to the bot log |
+| `nwserverLog<i>.txt`, `server_<what>.log`, `join_<k>_<kind>.png` | server mode: log slices (1 = bot log), command output, join frames |
+| `result.txt`, `runner.log` | the runner's verdict and output ([fail-codes.md](fail-codes.md)) |
+| `bot_result.txt` | the bot's tally (`tools/result_from_log.py`, run by the runner) |
+| `.nwntf-run` | the run folder marker |
 | `marks/` | written by `tools/click_marks.py` |
 
-Runner result lines (also appended to `nwclientLog1.txt` as `[runner hh:mm:ss] ...`):
-`POSTCHECK PASS|FAIL|SKIP missing_shots: ...`, `FAIL input_touched_user: ...`, `FAIL input_refused: <n> failed, <m> skipped`,
-`FAIL client_exited: ...`, `FAIL runner_done: ...`, `FAIL bot_checks: ...`. Any FAIL line = exit 1.
+Runner result lines (also appended to the bot log as `[runner hh:mm:ss] ...`): `POSTCHECK PASS|FAIL missing_shots: ...`
+and one `FAIL <code>: ...` per failure; any FAIL line = exit 1. Every code: [fail-codes.md](fail-codes.md).
 
 ## Custom shot lines
 
-`-ShotPattern '<regex with (?<code>\d+)>'` replaces the default `^\S+ shot \S+ code (?<code>\d+)\b` when a bot writes its
+`-ShotPattern '<regex with (?<code>\d+)>'` replaces the default `^<PREFIX> shot (?P<name>\S+) code (?P<code>\d+)\b` when a bot writes its
 own shot lines; a Python-style `(?P<code>...)` group is accepted too.

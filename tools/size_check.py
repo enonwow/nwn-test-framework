@@ -2,7 +2,8 @@
 
 Usage: python tools/size_check.py [repo root]
 Output: one "SIZE FAIL <file>: <reason>" line per problem, then "SIZE PASS|FAIL files=<n> problems=<n>".
-Exit code: 0 = pass, 1 = at least one problem.
+Exit code: 0 = pass, 1 = at least one problem, 2 = usage error or no files checked (a gate that checked nothing
+fails). --help prints this text and checks nothing.
 """
 import fnmatch
 import json
@@ -57,9 +58,15 @@ def problems(root, limits):
 
 
 def main(argv):
+    if '--help' in argv[1:] or '-h' in argv[1:]:
+        print(__doc__.strip())
+        return 0
+    if len(argv) > 2 or (len(argv) == 2 and argv[1].startswith('-')):
+        print(f'SIZE FAIL usage: unknown arguments {argv[1:]} (see --help)')
+        return 2
     root = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[1]
     limits = json.loads((Path(__file__).resolve().parent / 'limits.json').read_text(encoding='utf-8'))
-    if not repo_files(root):   # a gate that checked nothing must not pass (wrong root, --help)
+    if not repo_files(root):   # a gate that checked nothing must not pass (wrong root)
         print(f'SIZE FAIL no files under {root}')
         return 2
     found = problems(root, limits)

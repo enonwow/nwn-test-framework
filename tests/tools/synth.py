@@ -39,7 +39,8 @@ def make_module(folder, on_enter='orig_enter'):
 
 def write_config(folder, compiler):
     path = Path(folder) / 'nwntf.json'
-    path.write_text(json.dumps({'nwn_root': str(folder), 'nwn_home': str(folder), 'script_compiler': str(compiler),
+    game = str(Path(folder) / 'game')   # apart from profiles_dir and runs_dir (tools/config.py dirs_problem)
+    path.write_text(json.dumps({'nwn_root': game, 'nwn_home': game, 'script_compiler': str(compiler),
                                 'test_monitor': 'primary', 'qualified_exe_sha256': [],
                                 'profiles_dir': 'profiles', 'runs_dir': 'runs'}), encoding='utf-8')
     return path

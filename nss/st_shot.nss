@@ -128,14 +128,14 @@ void StWindowOkAfter(string sWin, float fDelay = 0.6, string sGeom = "geometry")
     DelayCommand(fDelay < 0.5 ? 0.5 : fDelay, StWindowCheck(sWin, sGeom));
 }
 
-// Shot number n (1..42) named sName: logs "shot <name> code <code>" and sends the code
+// Shot number n (1..42) named sName (1..40 characters A-Z a-z 0-9 _ . -): logs "shot <name> code <code>" and sends the code
 // (n for 1..21, 100 + n - 21 for 22..42). sWin: when given, StWindowOk runs first.
 // The first shot also logs "STSCALE <gui scale> <width>x<height>" of the client.
 void StShot(string sName, string sWin = "")
 {
     if(sWin != "") StWindowOk(sWin);
     int n = GetLocalInt(GetModule(), "ST_SHOT") + 1;
-    if(n > 42 || FindSubString(sName, " ") >= 0) { StCheck("shot_valid " + sName, FALSE, "at most 42 shots, no space in the name"); return; }
+    if(n > 42 || !StNameOk(sName)) { StCheck("shot_valid " + sName, FALSE, "at most 42 shots; name: 1..40 characters A-Z a-z 0-9 _ . -"); return; }
     SetLocalInt(GetModule(), "ST_SHOT", n);
     int nCode = n > 21 ? 100 + n - 21 : n;
     object oPC = GetFirstPC();

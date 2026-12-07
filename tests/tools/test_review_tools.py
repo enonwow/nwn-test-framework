@@ -49,13 +49,18 @@ class Base(unittest.TestCase):
         self.tmp = synth.tmpdir()
         for name in FRAMES:
             (self.tmp / name).write_bytes(b'')
+        self.mod = self.tmp / 'test.mod'
+        self.mod.write_bytes(b'MOD V1.0 synthetic')
+        self.sha = hashlib.sha256(self.mod.read_bytes()).hexdigest()
         self.result('RESULT PASS checks=2 fail=0')
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def result(self, last):
-        (self.tmp / 'result.txt').write_text('SMOKE PASS a\n' + last + '\n')
+    def result(self, verdict):
+        """result.txt as runner/run.ps1 writes it: the RESULT line with the module identity, then the FAIL lines."""
+        (self.tmp / 'result.txt').write_text(f'{verdict} prefix=SMOKE module_sha256={self.sha} build=0123456789ab\n'
+                                             + ('SMOKE FAIL a\n' if 'FAIL' in verdict else ''))
 
 
 class AnalysisCheck(Base):
@@ -107,6 +112,26 @@ class AnalysisCheck(Base):
         code, out = self.check(ANALYSIS.replace('FAIL: none', 'FAIL: missing_shots; input_refused; LOGERR FAIL 1: too_many_instructions'))
         self.assertEqual(code, 0, out)
 
+    # FAILS WHEN: a RESULT line after line 1 (the bot's own tail) overrides the runner's verdict, or the prefix "-"
+    # of a runner_error result is taken as the bot's prefix (its quoting lines become LOGERR hits)
+    def test_runner_verdict_and_unknown_prefix(self):
+        (self.tmp / 'result.txt').write_text(f'RESULT FAIL fails=1 prefix=- module_sha256={self.sha} build=-\n'
+                                             'FAIL runner_error: boom\nSMOKE FAIL a\nRESULT PASS checks=1 fail=0\n')
+        (self.tmp / 'nwclientLog1.txt').write_text('[10:00] SMOKE FAIL a | Script error: quoted by the bot\n')
+        code, out = self.check(ANALYSIS)
+        self.assertIn('does not quote "RESULT FAIL"', out)
+        code, out = self.check(ANALYSIS.replace('FAIL: none', 'FAIL: RESULT FAIL; runner_error'))
+        self.assertEqual(code, 0, out)
+
+    # FAILS WHEN: a missing_resource line the run's -Baseline accepted still needs "LOGERR FAIL" in the analysis
+    def test_baseline(self):
+        (self.tmp / 'nwengineLog1.txt').write_text('[10:00] Unable to load texture tx_old\n')
+        (self.tmp / 'ANALYSIS.md').write_text(ANALYSIS)
+        self.assertEqual(run(analysis_check.main, self.tmp)[0], 1)
+        (self.tmp / 'base.txt').write_text('tx_old\n')
+        code, out = run(analysis_check.main, self.tmp, '--baseline', self.tmp / 'base.txt')
+        self.assertEqual(code, 0, out)
+
     # FAILS WHEN: a table verdict naming a defect that is not in ## Defects passes
     def test_unknown_defect(self):
         code, out = self.check(ANALYSIS.replace('| popup closed | ok |', '| popup closed | D2 |'))
@@ -124,7 +149,7 @@ class AnalysisCheck(Base):
         (self.tmp / 'result.txt').unlink()
         code, out = self.check(ANALYSIS)
         self.assertEqual(code, 1)
-        self.assertIn('no result.txt: run tools/result_from_log.py', out)
+        self.assertIn('no result.txt: not a run folder that runner/run.ps1 finished', out)
 
     def test_usage(self):
         self.assertEqual(run(analysis_check.main)[0], 2)
@@ -133,12 +158,6 @@ class AnalysisCheck(Base):
 
 
 class ReviewCheck(Base):
-    def setUp(self):
-        super().setUp()
-        self.mod = self.tmp / 'test.mod'
-        self.mod.write_bytes(b'MOD V1.0 synthetic')
-        self.sha = hashlib.sha256(self.mod.read_bytes()).hexdigest()
-
     def check(self, text):
         (self.tmp / 'REVIEW.md').write_text(text)
         return run(review_check.main, self.tmp, '--module', self.mod)
@@ -174,7 +193,8 @@ class ReviewCheck(Base):
         self.assertIn('is not on the last line', out)
 
     def test_usage(self):
-        self.assertEqual(run(review_check.main, self.tmp)[0], 2)
+        self.assertEqual(run(review_check.main)[0], 2)
+        self.assertEqual(run(review_check.main, self.tmp / 'nope')[0], 2)
         self.assertEqual(run(review_check.main, self.tmp, '--module', self.tmp / 'nope.mod')[0], 2)
         self.assertIn('Usage:', run(review_check.main, '--help')[1])
 

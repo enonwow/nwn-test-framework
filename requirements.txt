@@ -1,3 +1,4 @@
+# needs 64-bit Python 3.10 or newer (tools/doctor.py checks it)
 psutil
 Pillow
 mcp

@@ -5,7 +5,8 @@ Usage: python tests/tools/eval_fixtures.py module <file.mod>
 module:   a tiny module (module.ifo + one script, tests/tools/synth.py); no areas or creatures, so a real run of it
           finds none of the tags a prompt names.
 shop-run: the run folder of a finished shop window run as runner/run.ps1 leaves it: nwclientLog1.txt (bot prefix SHOP,
-          four StShot states, runner lines) and sig_1..4.png (flat synthetic frames, 1280 x 960); writes the module too.
+          four StShot states, runner lines), result.txt (the runner's verdict with the module's sha256) and
+          sig_1..4.png (flat synthetic frames, 1280 x 960); writes the module too.
           --analysis adds an ANALYSIS.md (no FAIL, one defect on sig_3.png); --review adds a REVIEW.md by a reviewer that
           flags 'sig_3.png: Sell tab label cut' and ends 'Verdict: REJECTED'.
 """
@@ -75,6 +76,8 @@ def shop_run(folder, mod, scale='1.0', analysis=False, review=False):
     log += ['[00:00:08] SHOP SUMMARY 5 checks, 0 FAIL',
             '[runner 00:00:10] POSTCHECK PASS missing_shots: 4 shots, every one with its own code and frame']
     (folder / 'nwclientLog1.txt').write_text('\n'.join(log) + '\n', encoding='ascii')
+    (folder / 'result.txt').write_text(f'RESULT PASS fails=0 prefix=SHOP module_sha256={sha} build={sha[:12]}\n',
+                                       encoding='ascii')   # the runner's verdict (runner/run.ps1)
     if analysis:
         (folder / 'ANALYSIS.md').write_text(
             'FAIL: none\nRun: shop_test.mod sha256 ' + sha + f', UI {scale}, {W} x {H}, no -Clicks\n\n'

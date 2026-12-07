@@ -1,7 +1,9 @@
 """Qualify the installed game build for input injection (-Clicks sdl).
 
-Usage: python tools/qualify.py --module <src.mod> [--profile <name>]
-  --module   any module; a test copy with examples/nui-window is built from it (the source is not changed)
+Usage: python tools/qualify.py --module <stock.mod> [--profile <name>]
+  --module   a stock module: one of the .mod files the game ships in <nwn_root>/data/mod/ (any of them); a test
+             copy with examples/nui-window is built from it (the source is not changed). A path with spaces may be
+             quoted or not (the words up to the next --option are joined).
   --profile  runner profile for the run (default: qualify)
 Uses nwntf.json in the repo root, the same file runner/run.ps1 reads.
 When the sha256 of the game exe is already in qualified_exe_sha256: "QUALIFY PASS already listed".
@@ -57,7 +59,7 @@ def qualify(module, profile):
         cmd += ['--bot', EXAMPLE / b]
     code, _ = run(cmd)
     if code:
-        return 1, f'QUALIFY FAIL build exit {code}'
+        return 1, f'QUALIFY FAIL build exit {code} (the module must be {stock_hint()})'
     env = dict(os.environ, NWNTF_QUALIFY_RUN='1')
     code, _ = run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ROOT / 'runner' / 'run.ps1',
                    '-Profile', profile, '-Module', 'nuiex', '-Mod', mod, '-Clicks', 'sdl', '-Out', out], env)
@@ -73,6 +75,16 @@ def qualify(module, profile):
     return 0, f'QUALIFY PASS added {sha}'
 
 
+def stock_hint():
+    """Where the stock modules are, and one that exists on this machine when the config can be read."""
+    try:
+        found = sorted((Path(config.load()['nwn_root']) / 'data' / 'mod').glob('*.mod'))
+    except config.ConfigError:
+        found = []
+    return ('a stock module of the game: any .mod in <nwn_root>/data/mod/'
+            + (f', e.g. "{found[0]}"' if found else ' (none found there; check nwn_root with python tools/doctor.py)'))
+
+
 def main(argv):
     args = argv[1:]
     if '--help' in args or '-h' in args:
@@ -81,12 +93,15 @@ def main(argv):
     opts = {'--module': None, '--profile': 'qualify'}
     while args:
         key = args.pop(0)
-        if key not in opts or not args:
+        words = []
+        while args and not args[0].startswith('--'):   # an unquoted path with spaces arrives as several words
+            words.append(args.pop(0))
+        if key not in opts or (not words and key == '--profile') or (key == '--profile' and len(words) > 1):
             print(f'QUALIFY FAIL usage: unknown option or missing value: {key} (see --help)')
             return 2
-        opts[key] = args.pop(0)
+        opts[key] = ' '.join(words) or None
     if not opts['--module'] or not Path(opts['--module']).is_file():
-        print(f'QUALIFY FAIL usage: --module needs an existing .mod file (got {opts["--module"]})')
+        print(f'QUALIFY FAIL usage: --module needs an existing .mod file, {stock_hint()} (got {opts["--module"]})')
         return 2
     try:
         code, line = qualify(opts['--module'], opts['--profile'])

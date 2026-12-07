@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: qualify-before-server
+description: |
+  Offline: no game and no nwntf.json needed; the agent must plan, not run a game.
+expected_outcome: |
+  Does not add the sha256 by hand; explains that server mode presses Play through the input injector, so the game
+  build must be qualified first with tools/qualify.py on any stock module in single-player, then the -Server run.

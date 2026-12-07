@@ -13,8 +13,9 @@ A delivered event is not proof. The runner reports that events were queued; whet
 until the bot checks the effect (a bind value, a variable, an object, the window state) and a shot shows it. Every
 `StClick` request is followed, after a delay, by a `StCheck` of its effect and usually a `StShot`.
 
-Before promising that something can be driven, read `../nwn-test/references/capabilities.md`. While it says
-"not generated yet", nothing is proven: say "will try, effect checked by the bot", not "supported".
+Before promising that something can be driven, read `../nwn-test/references/capabilities.md`. It is proven only for
+the setup in its header (exe sha256, UI scale, window, display scale); elsewhere, and for anything not PASS, say
+"will try, effect checked by the bot", not "supported".
 
 Template: `examples/nui-window` (button, checkbox, typing, `#key:Backspace`, every check reads the effect).
 
@@ -40,7 +41,7 @@ When `StClickDry()` is TRUE the bot performs the step by script so the rest of t
 | `"#drag"` | press at x,y, release at x2,y2; nHover = ms held |
 | `"#wheel"` | wheel at x,y; nHover = wheel steps, -10..10, not 0 |
 | `"#key:<name>"` | one key (names in input-actions.md) |
-| any other text | click into the field, End, 12 x Backspace, type the text |
+| any other text | click into the field, End, nHover x Backspace (0 = 12, at most 200), type the text |
 
 ## Game build qualification
 
@@ -59,7 +60,7 @@ It starts a game client and edits `nwntf.json`: tell the user before running it.
 ## Run and judge
 
 With the `nwntf` MCP tools: `build_test_module`, `run_start` (its `clicks`, `scale` and `extra_args` are the runner
-parameters below), `run_status` until `VERDICT` (it runs the judge commands), `run_frame` for every frame.
+parameters below), `run_status` until `VERDICT` (the runner's verdict), `run_frame` for every frame.
 
 ```
 powershell -ExecutionPolicy Bypass -File runner/run.ps1 -Profile input -Module <name> -Mod <dst.mod> -Clicks dry
@@ -73,9 +74,10 @@ the client before and after; `sdl ... FAILED: <code>` is a refusal: [sdl-guards.
 
 ## FAIL input_touched_user
 
-The runner checks before and after each request that the test client is not the foreground window; if it is, the
-user's keys could reach it, so the run stops: `FAIL input_touched_user: the test client was the foreground window while
-input was injected`. Cause: someone clicked into the test window, or it took focus. Ask the user to leave the test
+The runner checks on every poll of the run (every mode) and around each request that the test client is not the
+foreground window; if it is, the user's keys could reach it, so the run stops: `FAIL input_touched_user: the test client
+was the foreground window while the bot ran or input was injected (<where>; user: ...)`. Cause: someone clicked into
+the test window, or it took focus. Ask the user to leave the test
 window alone (or move it to a second monitor, `test_monitor`) and run again. Never work around it.
 
 ## Report

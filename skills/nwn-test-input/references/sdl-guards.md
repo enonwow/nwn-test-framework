@@ -1,11 +1,12 @@
 # SDL injector guards
 
-`-Clicks sdl` sends the actions of one bot request (a text request: click, End, 12 Backspace, text chunks) as batches
+`-Clicks sdl` sends the actions of one bot request (a text request: click, End, nHover Backspace, text chunks) as batches
 to ONE `input/sdl_input.py` process (wrapping `input/own_child.py`); every batch is checked on its own. It pushes events into the
 SDL queue of the one client the runner started, by calling that client's own `SDL_GetWindowID` / `SDL_PushEvent`.
 No system input, no cursor move, no window activation. Every guard below fails closed: the action is refused and the
 runner logs `sdl <action> x,y FAILED: <code> submitted <bool> receipt <json>`. `submitted true` means some events may
-already be queued; do not assume the action did nothing. Any refused or skipped request fails the run:
+already be queued; do not assume the action did nothing. A request refused before its first event says
+`submitted False receipt {"eventsQueued":0,"outcome":"not_started"}`. Any refused or skipped request fails the run:
 `FAIL input_refused: <n> failed, <m> skipped`, exit 1.
 
 ## What is checked on every action
@@ -15,6 +16,7 @@ already be queued; do not assume the action did nothing. Any refused or skipped 
 | A policy file exists (the runner writes it per run, UTF-8 with or without BOM) | `virtual_sdl_not_operator_enabled`, `virtual_sdl_policy_file`, `virtual_sdl_policy_shape` |
 | The injector reads the clone's `nwntf.json` itself (not the caller's values) | `virtual_sdl_config_unreadable` |
 | The REAL process command line has exactly one `-userdirectory <dir>`, `<dir>` under `profiles_dir` | `virtual_sdl_not_a_framework_profile` |
+| ... and is exactly `-userdirectory <dir> +TestNewModule <module>` or `+connect <address> [+password <pw>]` after it | `virtual_sdl_unexpected_arguments` |
 | That `<dir>` is the policy's `user_dir` and the request's profile | `virtual_sdl_profile_not_admitted`, `own_child_expected_profile_mismatch`, `own_child_arguments_or_profile_mismatch` |
 | The process is the one the runner started (pid, parent, start time, exe, command line) | `own_child_parent_or_executable_mismatch`, `own_child_creation_vs_launch_mismatch`, `virtual_sdl_process_reused`, `virtual_sdl_process_times` |
 | The window is on the configured monitor; primary only when admitted | `virtual_sdl_monitor_not_admitted` |
@@ -36,16 +38,38 @@ mean the exe or the host Python is not what the injector supports.
 
 - Request shape codes: fix the `StClick` call (see input-actions.md).
 - `virtual_sdl_size_changed`, `virtual_sdl_window_not_ready`: someone resized or minimised the test window; rerun.
-- `..._no_retry`, `virtual_sdl_previous_outcome_unknown_restart_owned_client`: the outcome of an action is unknown;
-  the injector blocks further input to that client. Let the run end; the next run starts a new client.
+- `..._no_retry`, `virtual_sdl_previous_outcome_unknown_restart_owned_client`: a button or key may still be held
+  (journal state `pending`); the injector blocks further input to that client. Let the run end; the next run starts a
+  new client. A failure with nothing pushed, or whose release was accepted, is state `failed` and later requests go on.
+- After a failure that may have left a press held, the injector sends a best-effort release; the receipt field
+  `release` is `sent`, `refused` or `failed: <code>` (no field when nothing was held).
+- `virtual_sdl_previous_process_must_be_closed`: the client of an interrupted request still runs; close it (only
+  this profile's client). A journal of a client that is gone (pid ended or reused) is cleared by itself.
+- `python_unsupported: ...`: the injector needs 64-bit Python 3.10+ (`NWNTF_PYTHON`, doctor item `path_python`).
 - `virtual_sdl_unqualified_executable`, `virtual_sdl_function_*`: the game was updated; the build must be qualified
   again with `tools/qualify.py` (see the skill).
 - Never retry by another route (system input, another tool, the user's mouse). Report the code.
 
+## Antivirus
+
+To call `SDL_PushEvent` inside the client, the injector opens the test client's process (`OpenProcess`), writes the
+event into it (`VirtualAllocEx`, `WriteProcessMemory`, data only) and starts a remote thread there
+(`CreateRemoteThread`). Antivirus and endpoint protection software may treat this as process injection.
+
+- Symptoms: `sdl ... FAILED:` with `virtual_sdl_open_process`, `virtual_sdl_allocation_failed`,
+  `virtual_sdl_event_write_failed`, `virtual_sdl_thread_failed`, `virtual_sdl_read_failed` or `virtual_sdl_result_failed`;
+  the client killed during a request (`FAIL client_exited`); a security alert naming `python.exe` and `nwmain.exe`;
+  `-Clicks dry` runs fine.
+- Fix: tell the user; only the user changes security settings. The narrowest exclusion is the Python interpreter that
+  runs `input/sdl_input.py` (`NWNTF_PYTHON`, else `python` on PATH) acting on `<nwn_root>/bin/win32/nwmain.exe`, or
+  the clone's `input/` folder. Many products only allow a folder or process exclusion; the user decides.
+- Never disable the protection yourself and never retry by another input route.
+
 ## Around the injector (runner)
 
 - Before and after each request and plan batch the runner logs the user's cursor and foreground window, twice 200 ms
-  apart (log only), and stops the run with `FAIL input_touched_user` if the test client is the foreground window.
+  apart (log only). On every poll of the run (every mode) and around each request it stops the run with
+  `FAIL input_touched_user` if the test client is the foreground window.
 - The policy file and the profile's `.nwntf-input-journal.json` are removed at the end of the run.
 - On the primary monitor the runner admits the monitor for the run (`allow_primary`); the user's real mouse can still
   reach that window. `doctor.py` warns about it.

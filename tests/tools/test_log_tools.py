@@ -102,7 +102,8 @@ class ResultFromLog(unittest.TestCase):
         code, text = run(result_from_log.main, log, '--prefix', 'SMOKE')
         self.assertEqual(code, 1)
         self.assertIn('summary_mismatch_3_0', text)
-        self.assertTrue((self.tmp / 'result.txt').is_file())
+        self.assertTrue((self.tmp / 'bot_result.txt').is_file())   # result.txt is the runner's verdict
+        self.assertFalse((self.tmp / 'result.txt').exists())
 
     def test_pass(self):
         out = self.tmp / 'r.txt'

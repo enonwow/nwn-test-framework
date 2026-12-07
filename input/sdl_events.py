@@ -102,3 +102,15 @@ def extra_events(p, window):
     if p['action'] == 'window':
         return [struct.pack('<IIIBBBBii', SDL_WINDOWEVENT, 0, window, e, 0, 0, 0, 0, 0).ljust(EVENT_SIZE, bytes(1)) for e in WINDOW_EVENTS]
     return []
+
+
+def release_of(buffer):
+    """The release of a press event (mouse button down at the press point, key down), else None. The press point, not
+    the last drag point: a failed drag that drops where it started changes nothing."""
+    kind = struct.unpack_from('<I', buffer)[0]
+    if kind not in (SDL_MOUSEBUTTONDOWN, SDL_KEYDOWN):
+        return None
+    data = bytearray(buffer)
+    struct.pack_into('<I', data, 0, kind + 1)   # SDL_MOUSEBUTTONUP / SDL_KEYUP
+    data[17 if kind == SDL_MOUSEBUTTONDOWN else 12] = 0   # the pressed-state byte
+    return bytes(data)

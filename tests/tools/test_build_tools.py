@@ -269,10 +269,10 @@ class Doctor(TmpCase):
         self.assertIn('display scale 150%', lines[1][1])
         self.assertIn('1280x720 px is smaller', lines[2][1])
 
-    # FAILS WHEN: a PATH python without psutil/Pillow, or no python on PATH, gives no WARN
+    # FAILS WHEN: a PATH python without psutil/Pillow gives no WARN, or no python (none on PATH, no NWNTF_PYTHON) no FAIL
     def test_path_python(self):
-        with mock.patch.object(doctor.shutil, 'which', return_value=None):
-            self.assertEqual(doctor.check_path_python()[0], 'WARN')
+        with mock.patch.object(doctor.shutil, 'which', return_value=None), mock.patch.dict(doctor.os.environ, {'NWNTF_PYTHON': ''}):
+            self.assertEqual(doctor.check_path_python()[0], 'FAIL')
         with mock.patch.object(doctor.shutil, 'which', return_value='py.exe'), \
                 mock.patch.object(doctor, 'answers', return_value=(True, "ModuleNotFoundError: No module named 'psutil'")):
             self.assertIn('lacks psutil or Pillow', doctor.check_path_python()[1])

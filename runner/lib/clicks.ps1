@@ -9,6 +9,8 @@ $NwntfPython = if ($env:NWNTF_PYTHON) { $env:NWNTF_PYTHON } else { 'python' }
 $OutputEncoding = New-Object Text.UTF8Encoding($false)
 try { [Console]::OutputEncoding = $OutputEncoding } catch { }   # no console attached: python output is ASCII JSON anyway
 $env:PYTHONUTF8 = '1'
+# python u(path): an sqlite URI of a file path; % ? # are escaped (a '#' in a folder name would end the path)
+$SqlUri = "u=lambda p:'file:'+p.replace('%','%25').replace('?','%3f').replace('#','%23')"
 
 # fresh request database in folder $Dir (table m: 1 = dry, so the bot acts by script). -Shared: a server's database
 # folder, maybe on a network share (\\wsl$) without file locks: emptied in place (a running server may hold it open,
@@ -20,17 +22,18 @@ function Initialize-ClickDb([string]$Dir, [string]$Clicks, [string]$Out, [switch
     if (-not $Clicks) { return $cdb }   # a stale DB would read as "clicks on"
     New-Item -ItemType Directory -Force $Dir | Out-Null
   }
-  & $NwntfPython -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+('?nolock=1' if sys.argv[3]=='1' else ''),uri=True); c.execute('create table if not exists m(dry integer)'); c.execute('create table if not exists c(id integer primary key, x integer, y integer, x2 integer, y2 integer, hv integer, txt text, nm text)'); c.execute('delete from c'); c.execute('delete from m'); c.execute('insert into m values(?)', (int(sys.argv[2]),)); c.commit()" $cdb ([int]($Clicks -ne 'sdl')) ([int][bool]$Shared)
+  & $NwntfPython -c "import sqlite3,sys; $SqlUri; c=sqlite3.connect(u(sys.argv[1])+('?nolock=1' if sys.argv[3]=='1' else ''),uri=True); c.execute('create table if not exists m(dry integer)'); c.execute('create table if not exists c(id integer primary key, x integer, y integer, x2 integer, y2 integer, hv integer, txt text, nm text)'); c.execute('delete from c'); c.execute('delete from m'); c.execute('insert into m values(?)', (int(sys.argv[2]),)); c.commit()" $cdb ([int]($Clicks -ne 'sdl')) ([int][bool]$Shared)
   if (-not (Test-Path $cdb)) { throw "click DB not created: $cdb" }
   # the bot waits a fixed time per request (the engine keeps campaign DBs locked); this file proves the order offline
   if ($Clicks -eq 'sdl') { Set-Content "$Out\sdl_requests.tsv" "id`tname`tseen_ms`tafter_ms`tend_ms" -Encoding ASCII }
   $cdb
 }
 
-# requests with id > $After, one line each: id, a tab, the ASCII JSON list [x, y, x2, y2, hv, nm, txt] ('' = unreadable)
+# requests with id > $After, one line each: id, a tab, the ASCII JSON list [x, y, x2, y2, hv, nm, txt] ('' = unreadable);
+# a failed read ends with the line "ERR<tab><error>" (counted by Invoke-ClickRequests, never dropped silently)
 # -NoLock: a server's shared DB (see Initialize-ClickDb); a read torn by the server's write fails and the next poll repeats it
 function Read-ClickRequests([string]$Db, [int]$After, [switch]$NoLock) {
-  & $NwntfPython -c "import json,sqlite3,sys`ntry:`n c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro'+('&nolock=1' if sys.argv[3]=='1' else ''),uri=True,timeout=1)`n for r in c.execute('select id,x,y,x2,y2,hv,nm,txt from c where id>? order by id',(int(sys.argv[2]),)):`n  try: s=json.dumps(r[1:])`n  except Exception: s=''`n  print(str(r[0])+'\t'+s)`nexcept Exception: pass" $Db $After ([int][bool]$NoLock) 2>$null
+  & $NwntfPython -c "import json,sqlite3,sys`n$SqlUri`ntry:`n c=sqlite3.connect(u(sys.argv[1])+'?mode=ro'+('&nolock=1' if sys.argv[3]=='1' else ''),uri=True,timeout=1)`n for r in c.execute('select id,x,y,x2,y2,hv,nm,txt from c where id>? order by id',(int(sys.argv[2]),)):`n  try: s=json.dumps(r[1:])`n  except Exception: s=''`n  print(str(r[0])+'\t'+s)`nexcept Exception as e: print('ERR\t'+repr(e)[:200])" $Db $After ([int][bool]$NoLock) 2>$null
 }
 
 # the injector accepts at most 16 characters per text event batch
@@ -68,8 +71,22 @@ function Send-SdlBatch($items) {
     foreach ($k in $it[3].Keys) { if ($it[3][$k] -is [string]) { $q[$k] = $it[3][$k] } else { $q[$k] = [int]$it[3][$k] } }
     $q
   })
-  $r = @((@{ batches = $ps } | ConvertTo-Json -Compress -Depth 6) | & $NwntfPython -B $sdlChild)
+  $r = @(Invoke-Injector (@{ batches = $ps } | ConvertTo-Json -Compress -Depth 6))
   for ($i = 0; $i -lt $items.Count; $i++) { Format-SdlAnswer $items[$i] $r[$i] }
+}
+
+# one injector process: the JSON on stdin as UTF-8 bytes, its answer lines; one that does not end within the run's
+# -Timeout is killed and answers one non-JSON line (every batch of it counts as failed)
+function Invoke-Injector([string]$Json) {
+  $psi = New-Object Diagnostics.ProcessStartInfo $NwntfPython, "-B `"$sdlChild`""
+  $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true
+  $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+  $pr = [Diagnostics.Process]::Start($psi)
+  $answer = $pr.StandardOutput.ReadToEndAsync()
+  $b = (New-Object Text.UTF8Encoding($false)).GetBytes($Json); $pr.StandardInput.BaseStream.Write($b, 0, $b.Length); $pr.StandardInput.Close()
+  $s = if ($Timeout -gt 0) { $Timeout } else { 300 }   # the run's -Timeout (default 300)
+  if (-not $pr.WaitForExit($s * 1000)) { try { $pr.Kill() } catch { }; return "the injector did not answer within -Timeout $s s (killed)" }
+  @($answer.Result -split "`r?`n" | Where-Object { $_ })
 }
 
 # one batch alone (park moves, -SdlPlan steps: a frame is taken between them)
@@ -85,8 +102,8 @@ function Format-SdlAnswer($it, $r) {
 }
 
 # one request: frame before, the events, a wait (hover: hv ms for the tooltip, at least 400), frame after, the virtual mouse
-# parked at the right edge, a row in sdl_requests.tsv. #drag: hv = ms the button is held. Text: click, End, 12 x Backspace,
-# then the text in chunks of <= 16 characters. #key:<name>: one key (names the injector accepts, e.g. Enter, Escape, Tab).
+# parked at the right edge, a row in sdl_requests.tsv. #drag: hv = ms the button is held. Text: click, End, hv x Backspace
+# (hv 0 = 12, at most 200), then the text in chunks of <= 16 characters. #key:<name>: one key (names the injector accepts, e.g. Enter, Escape, Tab).
 function Invoke-SdlRequest($id, $nm, $tx, $x, $y, $x2, $y2, $hv) {
   $seen = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
   "sdl request $id $nm user before: $(Get-UserState)"; Assert-UserUntouched "before request $id $nm"
@@ -98,7 +115,7 @@ function Invoke-SdlRequest($id, $nm, $tx, $x, $y, $x2, $y2, $hv) {
   elseif ($tx.StartsWith('#')) { $script:sdlSkip++; "sdl request $nm '$tx' not supported: skipped" }
   else {   # one injector process for the whole text request
     $b = @(); $b += , @('click', $x, $y, @{}); $b += , @('key', $x, $y, @{ key = 'End'; pause_ms = 150 })
-    for ($i = 0; $i -lt 12; $i++) { $b += , @('key', $x, $y, @{ key = 'Backspace' }) }
+    for ($i = 0; $i -lt $(if ($hv -gt 0) { [Math]::Min($hv, 200) } else { 12 }); $i++) { $b += , @('key', $x, $y, @{ key = 'Backspace' }) }
     foreach ($part in (Split-InputText $tx 16)) { $b += , @('text', $x, $y, @{ text = $part }) }
     Send-SdlBatch $b
   }
@@ -127,19 +144,76 @@ function Invoke-SdlSteps($key, $steps, $bx, $by) {
   "sdl batch $key user after: $(Get-UserState)"; Assert-UserUntouched "after batch $key"
 }
 
-# all new requests of the bot; polled every 250 ms by the run loop
+# -Clicks sdl / -Server, before the client starts: $script:plan (-SdlPlan, checked), this run's injector policy file
+# $script:sdlPol (NWNTF_INPUT_POLICY_FILE) and $script:sdlChild. Uses the run's $P, $Out, $sha, $mon, $repo.
+function Initialize-Sdl([string]$SdlPlan) {
+  $script:plan = if ($SdlPlan) { Get-Content $SdlPlan -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+  if ($script:plan) { Test-SdlPlan $script:plan }
+  $script:sdlPol = Join-Path $Out 'sdl_policy.json'
+  $pol = @{ version = 1; user_dir = $P; executable_sha256 = $sha; monitor = $mon.DeviceName; enabled = $true }
+  if ($mon.Primary) { $pol.allow_primary = $true }   # the injector admits the primary monitor only with this key
+  $pol | ConvertTo-Json -Compress | Set-Content $script:sdlPol -Encoding UTF8
+  $env:NWNTF_INPUT_POLICY_FILE = $script:sdlPol
+  $script:sdlChild = Join-Path $repo 'input\sdl_input.py'
+}
+
+# a request or shot name from the bot or -SdlPlan becomes part of a file name in the run folder (StClick / StShot check it too)
+$NameRx = '^[A-Za-z0-9_.-]{1,40}$'
+
+# -SdlPlan: every step's "shot" (empty or a name) is checked before the client starts
+function Test-SdlPlan($Plan) {
+  foreach ($k in @($Plan.PSObject.Properties | ForEach-Object { $_.Name })) {
+    foreach ($s in @($Plan.$k)) { if ($null -ne $s.shot -and "$($s.shot)" -notmatch $NameRx) { throw "-SdlPlan $k : shot '$($s.shot)' is not a name of 1..40 characters A-Z a-z 0-9 _ . -" } }
+  }
+}
+
+# all new requests of the bot; polled every 250 ms by the run loop. $script:served: id -> name of each served request
+# (the verdict matches them to the bot's click lines); a failed DB read is counted, 20 in a row = $script:cdbDead
 function Invoke-ClickRequests {
-  foreach ($ln in @(Read-ClickRequests $cdb $script:clast -NoLock:([bool]$Server))) {
+  if ($null -eq $script:served) { $script:served = @{} }
+  $rows =@(Read-ClickRequests $cdb $script:clast -NoLock:([bool]$Server))
+  $err = @($rows | Where-Object { "$_" -like "ERR`t*" })
+  if ($err) {
+    $script:cdbErr++; $script:cdbRun++
+    if ($script:cdbRun -eq 1 -or $script:cdbRun -eq 20) { "click DB read failed ($script:cdbRun in a row, $script:cdbErr in all): $("$($err[0])".Substring(4))" }
+    if ($script:cdbRun -ge 20) { $script:cdbDead = "the request database could not be read $script:cdbRun times in a row: $("$($err[0])".Substring(4))" }
+  } else { $script:cdbRun = 0 }
+  foreach ($ln in $rows) {
     $id, $js = "$ln" -split "`t", 2
     if ($id -notmatch '^\d+$') { continue }
     $script:clast = [int]$id
     try { $f = $js | ConvertFrom-Json } catch { $f = $null }
     if (@($f).Count -ne 7) { $script:sdlFail++; "click $id FAILED: unreadable request: $js"; continue }   # counted, later ones go on
     $x = [int]$f[0]; $y = [int]$f[1]; $nm = "$($f[5])"; $tx = "$($f[6])"
+    if ($nm -notmatch $NameRx) { $script:sdlFail++; "click $id FAILED: name '$nm' is not 1..40 characters A-Z a-z 0-9 _ . -"; continue }
     if ($Clicks -eq 'sdl') {
       $st = if ($plan) { $plan.$nm } else { $null }
-      if ($st) { Invoke-SdlSteps $nm $st $x $y } else { Invoke-SdlRequest $id $nm $tx $x $y ([int]$f[2]) ([int]$f[3]) ([int]$f[4]) }
+      if ($st) { Invoke-SdlSteps $nm $st $x $y; Save-Frame (Get-FrameName click $id $nm) | Out-Null }   # the request's own frame too
+      else { Invoke-SdlRequest $id $nm $tx $x $y ([int]$f[2]) ([int]$f[3]) ([int]$f[4]) }
     } else { Save-Frame (Get-FrameName click $id $nm) | Out-Null }
+    $script:served["$id"] = $nm
     "click $id $nm at $x,$y $tx ($Clicks)"
   }
+}
+
+# requests the bot queued that the runner never took (polled once more after the done code), or a read error
+function Get-PendingRequests {
+  $rows = @(Read-ClickRequests $cdb $script:clast -NoLock:([bool]$Server))
+  $err = @($rows | Where-Object { "$_" -like "ERR`t*" })
+  if ($err) { $script:cdbDead = "the request database could not be read after done: $("$($err[0])".Substring(4))" }
+  @($rows | Where-Object { "$_" -match '^\d+\t' }).Count
+}
+
+# once after start, when the new client took the foreground: hand it back to the window the user had, never to another
+# game client (nwmain). Not handed back = the client keeps the foreground, and the run loop's check fails the run.
+function Restore-UserForeground([IntPtr]$Prev) {
+  for ($i = 0; $i -lt 15; $i++) {
+    if ([HW]::FgPid() -eq [uint32]$proc.Id) {
+      $owner = if ($Prev -ne [IntPtr]::Zero) { Get-Process -Id ([HW]::WinPid($Prev)) -ErrorAction SilentlyContinue }
+      if (-not $owner -or $owner.ProcessName -eq 'nwmain') { return "foreground: the client took it at start; not handed back (window before start: $(if ($owner) { "nwmain pid $($owner.Id)" } else { 'none' }))" }
+      return "foreground: the client took it at start; handed back to $Prev ok=$([HW]::HandBack($Prev))"   # scan-ok: one hand-back after client start
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  'foreground: the client did not take it at start'
 }

@@ -2,17 +2,34 @@
 
 ## 0.1.0 (unreleased)
 
-- Repository skeleton: plugin manifest, size gate, secret scan, unit tests, CI.
-- Server mode, proven on a WSL 2 server, plain and with NWNX and MySQL (UI 1.0 with SDL clicks, UI 1.3 dry): optional
-  `server` block in `nwntf.json`, `run.ps1 -Server` (status, start with a ready regex, deploy, `+connect`, join
-  without focus, stop only what the run started), server log slices `nwserverLog<i>.txt`, `log_errors` kinds
-  `nwnx_error` / `sql_error`, `StClick` through the server's database folder (no SQLite locks), the injector admits
-  `+connect` command lines, MCP `run_start(server=True)`, `doctor` checks the block, skill `nwn-test-server`.
-- Server mode hardening: a failed or hung `deploy` or module copy stops the run before `start`; each test copy has a
-  build id (`st_boot` marker and `<copy>.id`) and the join refuses a server that runs another build; `-Mod` / `-Out`
-  with cmd.exe syntax are refused and `{mod}` is quoted; command timeouts and the stop end whole process trees; the
-  run's server state exists before `start` (a throw or Ctrl+C still stops it) and a failing stop keeps the verdict;
-  one run per server address; `start` needs `stop`, `deploy` / `module_dir` need `start`; `ready_regex` must not
-  match empty text or use `(?P<`; relative server paths; `config.py` masks `password` and `cdkey`; `log_errors`
-  reads coloured and `docker compose` prefixed lines and level `F`; a recreated log is read from its start;
-  `input_touched_user` names where it tripped; `runner.log` in the run folder.
+First release. Proven on Windows 11, one game build (named in the header of
+`skills/nwn-test/references/capabilities.md`), display scale 100%, test window on a second monitor. See `docs/LIMITS.md`.
+
+- Runner (`runner/run.ps1`): its own game client on an isolated profile per run, window placement, pixel-code shots,
+  bursts and films, HAK / TLK copy or hard link with a fast failure when the module needs one that was not given, a
+  lock per profile, a run folder under `runs_dir`; its exit code is the verdict (bot checks, frames, input requests,
+  engine and script errors in the logs), with `runner.log` and `result.txt` in the run folder.
+- Bot API (`nss/lib_selftest`): checks, summary, shots, NUI window checks, input requests, TLK text checks.
+- Module builder (`tools/make_test_mod.py`): a test copy with the bot on client enter, a build id, the HAKs and TLK
+  the module needs; the source module is never modified.
+- SDL input injector (`input/`): clicks, hover, drag, wheel, keys and typing into the runner's own client only, behind
+  identity, profile, monitor, size, exe-hash and request guards; never the user's mouse or keyboard. Antivirus note
+  in `skills/nwn-test-input/references/sdl-guards.md`.
+- Game build qualification (`tools/qualify.py`): one passing input run admits a build for real input and server mode.
+- Checks: `result_from_log`, `log_errors` (with a baseline of known lines), `shots_check`, `click_marks`, `doctor`.
+- Capability suite (`suites/capability`): proves per kind of element what input can drive and writes the matrix,
+  with the setup it is proven for. Proven: the NUI controls, world clicks and panel keys marked PASS there.
+- Review gates: `analysis_check` for the agent's `ANALYSIS.md`, `review_check` for an independent `REVIEW.md`.
+- Server mode (`run.ps1 -Server`, the `server` block of `nwntf.json`): the client joins the user's own server, the
+  runner starts, deploys, reads and stops only what it started. Proven on a WSL 2 server, plain and with NWNX and
+  MySQL; Docker and VM untested.
+- MCP server (`mcp_server/`): doctor, build, run, status with the verdict, frames, the capability matrix; run state
+  is in files and survives an MCP restart (a run still going is ended with the server: kill-on-close job).
+- Verdict files (`skills/nwn-test/references/fail-codes.md`): `result.txt` line 1 `RESULT PASS|FAIL fails= prefix=
+  module_sha256= build=` and one line per FAIL code, `runner.log` ending `RUNNER EXIT 0|1`; run folders carry a
+  `.nwntf-run` marker and a folder without it is never emptied; `<mod>.id` is checked against the client log.
+- Claude Code plugin with skills `nwn-test`, `nwn-test-smoke`, `nwn-test-window`, `nwn-test-input`, `nwn-test-review`,
+  `nwn-test-server`, their references and eval cases (`docs/EVALS.md`).
+- Repository gates: size check, secret scan, unit tests, CI; in-game fault injection in `tests/faults` (bot FAIL, no
+  done, script error, missing shot, missed click, unserved and badly named requests, stale build, old run folder,
+  missing HAK).

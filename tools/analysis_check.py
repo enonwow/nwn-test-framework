@@ -1,16 +1,18 @@
 """Check that ANALYSIS.md of a run folder covers every frame and agrees with result.txt.
 
-Usage: python tools/analysis_check.py <run folder> [--analysis <ANALYSIS.md>]
+Usage: python tools/analysis_check.py <run folder> [--analysis <ANALYSIS.md>] [--baseline <file>]
   --analysis  the analysis file (default: <run folder>/ANALYSIS.md)
+  --baseline  the -Baseline file the run was made with (tools/log_errors.py --baseline): its lines are no hits
 Frames: sig_*.png, click_*.png (not *_before.png), burst_*.png in the run folder.
 ANALYSIS.md (format: skills/nwn-test-review/references/analysis-template.md):
-  first non-empty line "FAIL: none" or "FAIL: <FAIL lines>", agreeing with the last
-  "RESULT PASS|FAIL" line of <run folder>/result.txt (a FAIL line must quote "RESULT FAIL"),
+  first non-empty line "FAIL: none" or "FAIL: <FAIL lines>", agreeing with the
+  first line "RESULT PASS|FAIL" of <run folder>/result.txt, the runner's verdict (a FAIL line must quote "RESULT FAIL"),
   with the runner's "[runner ..] FAIL <code>" / "POSTCHECK FAIL <code>" lines in nwclientLog1.txt
   (each <code> must be named) and with tools/log_errors.py on every nw*Log*.txt (hits: quote "LOGERR FAIL");
   a table "frame | shows | verdict", one row per frame, verdict "ok" or defect ids "D1, D2";
   a "## Defects" section with "D<n> | <frame> | <where in the picture> | <what is wrong>" lines.
-FAIL when: result.txt missing or without RESULT, first line wrong or disagreeing, a frame without
+FAIL when: no frame at all, result.txt missing, without RESULT or without the tested module's identity
+("module_sha256=<64 hex>", written by runner/run.ps1), first line wrong or disagreeing, a frame without
 a row, a row for no frame, empty "shows", a defect id unknown, unused, duplicated or malformed.
 Prints "ANALYSIS FAIL <reason>" lines, then "ANALYSIS PASS|FAIL frames=<n> defects=<n>".
 Exit code: 0 = pass, 1 = fail, 2 = usage or no run folder.
@@ -49,44 +51,64 @@ def last_result(folder):
     """'PASS', 'FAIL' or None (no RESULT line); raises OSError if result.txt is missing."""
     text = (Path(folder) / 'result.txt').read_text(encoding='utf-8', errors='replace')
     found = re.findall(r'^RESULT (PASS|FAIL)\b', text, re.M)
-    return found[-1] if found else None
+    return found[0] if found else None   # line 1 is the runner's verdict; a later RESULT line is a bot's own
 
 
-def log_failures(folder):
-    """(runner FAIL codes, LOGERR hit count) of the logs in the run folder."""
-    folder = Path(folder)
+def run_identity(folder):
+    """{'module_sha256', 'build', 'prefix'} from the RESULT line of result.txt (runner/run.ps1); missing keys absent,
+    {} when the file is missing."""
     try:
-        bot = BOT_LINE.search((folder / 'result.txt').read_text(encoding='utf-8', errors='replace'))
+        text = (Path(folder) / 'result.txt').read_text(encoding='utf-8', errors='replace')
     except OSError:
-        bot = None
-    prefix = bot.group(1) if bot else 'STLOG'   # the bot's own lines may quote error text
+        return {}
+    line = next((ln for ln in text.splitlines() if ln.startswith('RESULT ')), '')
+    got = dict(re.findall(r'\b(module_sha256|build|prefix)=(\S+)', line))
+    if not re.fullmatch(r'[0-9a-f]{64}', got.get('module_sha256', '')):
+        got.pop('module_sha256', None)
+    if got.get('prefix') == '-':   # runner_error before the bot prefix was known
+        got.pop('prefix')
+    return got
+
+
+def log_failures(folder, baseline=()):
+    """(runner FAIL codes, LOGERR hit count) of the logs in the run folder; baseline: log_errors.load_baseline patterns."""
+    folder = Path(folder)
+    prefix = run_identity(folder).get('prefix')
+    if not prefix:
+        try:
+            bot = BOT_LINE.search((folder / 'result.txt').read_text(encoding='utf-8', errors='replace'))
+        except OSError:
+            bot = None
+        prefix = bot.group(1) if bot else 'STLOG'   # the bot's own lines may quote error text
     codes, hits = [], 0
     for log in sorted(folder.glob('nw*Log*.txt')):
-        text = log.read_text(encoding='latin-1')
+        text, _ = log_errors.read_log(log)   # an empty or unreadable log is the runner's FAIL line, named below
         codes += RUNNER_FAIL.findall(text)
-        hits += len(log_errors.hits(text, prefix))
+        hits += len(log_errors.hits(text, prefix, baseline))
     return codes, hits
 
 
-def check(folder, text):
+def check(folder, text, baseline=()):
     """(reasons, frame count, defect count)."""
     frames = list_frames(folder)
-    reasons = []
+    reasons = [] if frames else ['no frame in the run folder: an analysis of nothing (was it the right folder?)']
     lines = [ln for ln in text.splitlines() if ln.strip()]
     first = lines[0].strip() if lines else ''
     try:
         result = last_result(folder)
     except OSError:
         result = None
-        reasons.append('no result.txt: run tools/result_from_log.py <run folder>/nwclientLog1.txt --prefix <PREFIX>')
+        reasons.append('no result.txt: not a run folder that runner/run.ps1 finished')
     else:
         if result is None:
-            reasons.append('result.txt has no RESULT line: rerun tools/result_from_log.py')
+            reasons.append('result.txt has no RESULT line: not the verdict of runner/run.ps1')
+        elif 'module_sha256' not in run_identity(folder):
+            reasons.append('result.txt has no module_sha256=<64 hex>: the tested module is unknown (run with runner/run.ps1)')
     if not first.startswith('FAIL:'):
         reasons.append(f'first line must be "FAIL: none" or "FAIL: <lines>", got: {first[:60]!r}')
     else:
         says_none = first == 'FAIL: none'
-        codes, hits = log_failures(folder)
+        codes, hits = log_failures(folder, baseline)
         if result == 'PASS' and not codes and not hits and not says_none:
             reasons.append('first line lists FAIL lines but result.txt says RESULT PASS and the logs have no FAIL')
         if result == 'FAIL' and (says_none or 'RESULT FAIL' not in first):
@@ -154,6 +176,15 @@ def main(argv):
             return 2
         analysis = args[at + 1]
         del args[at:at + 2]
+    baseline = []
+    if '--baseline' in args:
+        at = args.index('--baseline')
+        try:
+            baseline = log_errors.load_baseline(args[at + 1])
+        except (IndexError, OSError, re.error) as exc:
+            print(f'ANALYSIS FAIL usage: --baseline needs a readable file of regex lines: {exc}')
+            return 2
+        del args[at:at + 2]
     if len(args) != 1 or not Path(args[0]).is_dir():
         print('ANALYSIS FAIL usage: one existing run folder expected (see --help)')
         return 2
@@ -164,7 +195,7 @@ def main(argv):
     except OSError as exc:
         reasons, frames, defects = [f'cannot read {path.name}: {exc.strerror}'], len(list_frames(folder)), 0
     else:
-        reasons, frames, defects = check(folder, text)
+        reasons, frames, defects = check(folder, text, baseline)
     for r in reasons:
         print(f'ANALYSIS FAIL {r}')
     print(f'ANALYSIS {"FAIL" if reasons else "PASS"} frames={frames} defects={defects}')

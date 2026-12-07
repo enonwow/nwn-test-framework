@@ -17,6 +17,12 @@ import os
 import sys
 
 sys.dont_write_bytecode = True
+# before any import that needs 3.10 (dataclass slots) or 64-bit (the SDL ABI): one clear line instead of a traceback
+if sys.version_info < (3, 10) or sys.maxsize <= 2 ** 32:
+    print(json.dumps({'ok': False, 'submitted': False, 'error': 'python_unsupported: the injector needs 64-bit Python 3.10 '
+                      'or newer, this is %d.%d %d-bit (%s); set NWNTF_PYTHON to such a python.exe'
+                      % (sys.version_info[0], sys.version_info[1], 64 if sys.maxsize > 2 ** 32 else 32, sys.executable)}))
+    sys.exit(1)
 import psutil  # noqa: E402
 
 from nwn_windows import WindowsNwnProbe, cursor_position, foreground_window  # noqa: E402

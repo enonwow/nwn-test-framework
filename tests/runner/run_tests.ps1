@@ -170,19 +170,23 @@ T 'profile_template_clean' {
   $bad = @($files | Where-Object { $_.Name -ne 'settings.tml' -or (Get-Content $_.FullName -Raw) -match '(?i)cdkey|secret|password|player|server|login' })
   ($bad.Count -eq 0) | Test-Ok "unexpected: $($bad.Name -join ', ')"
 }
-# FAILS WHEN: a shot line without its frame or a code used twice passes, or a quoted shot line counts as a shot
+# FAILS WHEN: a shot line without its frame or a code used twice passes, a quoted shot line counts as a shot, a
+# -ShotPattern matching nothing or a missing bot log is not a FAIL, or the runner and tools/shots_check.py disagree
 T 'shot_lines' {
-  $d = Join-Path $tmp 'shots'; New-Item -ItemType Directory $d | Out-Null
-  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG shot a code 1`n[t] XLOG NOTE x 1 us 1 after: shot a code 1`n[t] XLOG shot b code 2"
+  $d = Join-Path $tmp 'shots'; New-Item -ItemType Directory $d | Out-Null; $log = Join-Path $d 'nwclientLog1.txt'
+  Set-Content $log "[t] XLOG shot a code 1`n[t] XLOG NOTE x 1 us 1 after: shot a code 1`n[t] XLOG shot b code 2`n[t] XLOG SUMMARY 0 checks, 0 FAIL"
   Set-Content (Join-Path $d 'sig_1.png') ''
   $r = Test-ShotLines $d ''
-  if ($r.Verdict -ne 'FAIL' -or $r.Line -notmatch '2 \(' -or $r.Line -match 'twice') { return "1: $($r.Line)" }
+  if ($r.Verdict -ne 'FAIL' -or $r.Line -notmatch '1 of 2 shots without a frame: b \(sig_2.png\)$') { return "1: $($r.Line)" }
+  $py = @(& $NwntfPython -B (Join-Path $root 'tools\shots_check.py') $d $log --prefix XLOG)[-1]
+  if ($py -ne $r.Line) { return "runner and shots_check.py differ: $($r.Line) / $py" }
   Set-Content (Join-Path $d 'sig_2.png') ''
   if ((Test-ShotLines $d '').Verdict -ne 'PASS') { return '2: not PASS' }
-  Add-Content (Join-Path $d 'nwclientLog1.txt') '[t] XLOG shot c code 2'
+  Add-Content $log '[t] XLOG shot c code 2'
   $r = Test-ShotLines $d ''
   if ($r.Verdict -ne 'FAIL' -or $r.Line -notmatch 'twice') { return "3: $($r.Line)" }
-  ((Test-ShotLines $d '^NOPE (?P<code>\d+)').Verdict -eq 'SKIP') | Test-Ok '4: not SKIP'
+  if ((Test-ShotLines $d '^NOPE (?P<code>\d+)').Verdict -ne 'FAIL') { return '4: a pattern matching nothing passed' }
+  ((Test-ShotLines $d '' 'missing.txt').Verdict -eq 'FAIL') | Test-Ok '5: a missing bot log passed'
 }
 # FAILS WHEN: a run without the end code or with input_touched_user exits as a pass
 T 'run_result_fail_lines' {
@@ -193,16 +197,16 @@ T 'run_result_fail_lines' {
 # FAILS WHEN: a bot FAIL line in the client log leaves the run result green, or a clean log turns it red
 T 'run_result_bot_fail' {
   $d = Join-Path $tmp 'botfail'; New-Item -ItemType Directory $d | Out-Null
-  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a`n[t] XLOG FAIL b | why"
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a`n[t] XLOG FAIL b | why`n[t] XLOG SUMMARY 2 checks, 1 FAIL"
   $bad = Get-RunResult $d '' $true 1 $false
-  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a | it said FAIL once"
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a | it said FAIL once`n[t] XLOG SUMMARY 1 checks, 0 FAIL"
   $good = Get-RunResult $d '' $true 1 $false
-  ($bad.Fail -and ($bad.Lines -match '^FAIL bot_checks: 1 FAIL') -and -not $good.Fail) | Test-Ok "bad: $($bad.Lines -join ' / ') good: $($good.Lines -join ' / ')"
+  ($bad.Fail -and ($bad.Lines -match '^FAIL bot_checks: RESULT FAIL checks=2 fail=1') -and -not $good.Fail) | Test-Ok "bad: $($bad.Lines -join ' / ') good: $($good.Lines -join ' / ')"
 }
 # FAILS WHEN: failed or skipped sdl input leaves the run green, a dry run (0, 0) turns red, or a client exit gives no line
 T 'run_result_input_refused' {
   $d = Join-Path $tmp 'inputfail'; New-Item -ItemType Directory $d | Out-Null
-  Set-Content (Join-Path $d 'nwclientLog1.txt') '[t] XLOG PASS a'
+  Set-Content (Join-Path $d 'nwclientLog1.txt') "[t] XLOG PASS a`n[t] XLOG SUMMARY 1 checks, 0 FAIL"
   $bad = Get-RunResult $d '' $true 1 $false 2 1
   $dry = Get-RunResult $d '' $true 1 $false 0 0
   $gone = Get-RunResult $d '' $true 1 $false 0 0 'gone'
@@ -250,8 +254,9 @@ T 'dpi_aware' {
 T 'profile_state_cleared' {
   $p = Join-Path $tmp 'stateprof'
   foreach ($d in 'database', 'localvault\sub', 'servervault\acct', 'saves', 'modules', 'override') { New-Item -ItemType Directory -Force "$p\$d" | Out-Null }
+  New-Item -ItemType Directory -Force "$p\crashreport" | Out-Null   # and the input journal of an earlier run (A9)
   foreach ($f in 'database\camp.sqlite3', 'localvault\sub\pc.bic', 'servervault\acct\pc.bic', 'saves\s.sav', 'modules\m.mod', 'override\x.2da',
-    'settings.tml', 'cryptographic_secret', 'nwn.ini') { Set-Content "$p\$f" 'x' }
+    'settings.tml', 'cryptographic_secret', 'nwn.ini', 'crashreport\old.dmp', '.nwntf-input-journal.json') { Set-Content "$p\$f" 'x' }
   $j = Join-Path $tmp 'junctarget'; New-Item -ItemType Directory $j | Out-Null; Set-Content "$j\keep.txt" 'x'
   New-Item -ItemType Junction -Path "$p\localvault\lnk" -Target $j | Out-Null   # a link inside: removed, never followed
   $line = Clear-ProfileState $p
@@ -270,6 +275,7 @@ T 'no_user_input_apis' {
   ($hits.Count -eq 0) | Test-Ok (($hits | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
 }
 . (Join-Path $PSScriptRoot 'server_tests.ps1')   # server mode (runner/lib/server.ps1), same T / $tmp
+. (Join-Path $PSScriptRoot 'verdict_tests.ps1')   # run folder guard, verdict, input reconciliation, identity
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($script:fails) { "FAIL: $script:fails test(s)"; exit 1 }

@@ -1,15 +1,18 @@
 """Check the machine and nwntf.json before a test run (read-only; starts no game).
 
 Usage: python tools/doctor.py [--config <nwntf.json>]
-Items: config, game exe, exe qualified for input injection, script compiler, Python, Pillow, psutil,
-`python` on PATH with psutil and Pillow, Windows PowerShell 5.1, ffmpeg (film only), test monitor
-(WARN: primary display, display scale not 100%, smaller than 1280x960).
-With a "server" block: server.<key> lines (commands found, folders and files there, logs readable).
+Items: config, game exe and nwn_home (when wrong: the usual install folders that exist), exe qualified for input
+injection, profiles_dir on the volume of nwn_home (hard links), script compiler, Python (64-bit 3.10+), Pillow,
+psutil, mcp (MCP server only), the runner's Python (NWNTF_PYTHON, else `python` on PATH: 64-bit 3.10+ with psutil
+and Pillow), Windows PowerShell 5.1, ffmpeg (film only), test monitor (WARN: primary display, display scale not
+100%, smaller than 1280x960). With a "server" block: server.<key> lines (commands found, folders and files there,
+logs readable; the cdkey file only as set / found) and WARN when the game exe is not qualified (server mode needs it).
 Output: one "DOCTOR PASS|FAIL|WARN <item>: <detail>" line per item, then
 "DOCTOR PASS|FAIL pass=<n> warn=<n> fail=<n>". WARN does not fail the check.
 Exit code: 0 = no FAIL, 1 = at least one FAIL, 2 = usage error.
 """
 import importlib.util
+import json
 import os
 import shlex
 import shutil
@@ -80,8 +83,9 @@ def check_monitor(name):
     if not match:
         return [('FAIL', f"test_monitor '{name}' not found; displays: {names}")]
     _, primary, width, height, scale = match[0]
+    other = next((m[0] for m in found if not m[1]), '\\\\.\\DISPLAY2')
     out = [('WARN', f"test_monitor '{name}' is the primary display: the user's real mouse over the test window "
-                    'also reaches the game; set a second display such as \\\\.\\DISPLAY2') if primary
+                    f'also reaches the game; set a second display in nwntf.json: "test_monitor": {json.dumps(other)}') if primary
            else ('PASS', f"test_monitor '{name}' found; displays: {names}")]
     if scale != 100:
         out.append(('WARN', f'display scale {scale}% (not 100%): untested; runner and injector are per-monitor DPI '
@@ -92,12 +96,40 @@ def check_monitor(name):
 
 
 def check_path_python():
-    """The CLI runner calls `python` from PATH: it needs psutil and Pillow too."""
-    exe = shutil.which('python')
+    """The runner calls NWNTF_PYTHON, else `python` from PATH, for clicks, input and server mode."""
+    exe = os.environ.get('NWNTF_PYTHON') or shutil.which('python')
     if not exe:
-        return 'WARN', 'no python on PATH: runner/run.ps1 calls python for clicks and input (set NWNTF_PYTHON or fix PATH)'
-    ok, line = answers([exe, '-c', 'import psutil, PIL; print("ok")'])
-    return ('PASS', exe) if ok and line == 'ok' else ('WARN', f'{exe} lacks psutil or Pillow: {line}')
+        return 'FAIL', 'no python on PATH and NWNTF_PYTHON not set: runner/run.ps1 calls python for clicks, input and server mode'
+    ok, line = answers([exe, '-c', 'import sys, psutil, PIL; print("ok" if sys.version_info >= (3, 10) and sys.maxsize > 2 ** 32 '
+                                   'else "is %d.%d, want 64-bit 3.10+" % sys.version_info[:2])'])
+    return ('PASS', exe) if ok and line == 'ok' else ('WARN', f'{exe} lacks psutil or Pillow or is too old: {line}')
+
+
+def usual_folders(kind):
+    """Existing usual game folders (kind 'root': Steam, GOG, Beamdog) or user folders ('home': Documents)."""
+    if kind == 'home':
+        return [p for p in (Path.home() / 'Documents' / 'Neverwinter Nights',
+                            Path.home() / 'OneDrive' / 'Documents' / 'Neverwinter Nights') if p.is_dir()]
+    x86, x64 = (Path(os.environ.get(k, d)) for k, d in (('ProgramFiles(x86)', 'C:/Program Files (x86)'),
+                                                         ('ProgramFiles', 'C:/Program Files')))
+    ee = 'Neverwinter Nights Enhanced Edition'
+    found = [x86 / 'Steam/steamapps/common/Neverwinter Nights', x64 / 'Steam/steamapps/common/Neverwinter Nights',
+             Path('C:/GOG Games') / ee, x86 / 'GOG Galaxy/Games' / ee, Path.home() / 'Beamdog Library/00785']
+    return [p for p in found if (p / 'bin/win32/nwmain.exe').is_file()]
+
+
+def hint(kind):
+    found = usual_folders(kind)
+    return (f'; found on this machine: {", ".join(json.dumps(str(p)) for p in found)}' if found
+            else '; none of the usual install folders exists (Steam, GOG, Beamdog, Documents)')
+
+
+def volume(path):
+    """Volume id (st_dev) of a path or of its nearest existing parent."""
+    path = Path(path).resolve()
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return path.stat().st_dev
 
 
 def items(config_path=None):
@@ -120,20 +152,34 @@ def items(config_path=None):
                 out.append(('WARN', 'exe_qualified', f'{sha} not in qualified_exe_sha256: input injection disabled '
                                                      'until python tools/qualify.py'))
         else:
-            out.append(('FAIL', 'game_exe', f'not found: {exe} (config key nwn_root)'))
+            out.append(('FAIL', 'game_exe', f'not found: {exe} (config key nwn_root){hint("root")}'))
         home = Path(cfg['nwn_home'])
         out.append(('PASS', 'nwn_home', str(home)) if home.is_dir() else
-                   ('FAIL', 'nwn_home', f'not a folder: {home} (config key nwn_home)'))
+                   ('FAIL', 'nwn_home', f'not a folder: {home} (config key nwn_home){hint("home")}'))
+        if home.is_dir() and volume(home) != volume(cfg['profiles_dir']):
+            out.append(('WARN', 'profiles_dir', 'not on the volume of nwn_home: -LinkHak / -Tlk hard links fail; '
+                                                'pass haks with -Hak (copies) or move profiles_dir'))
+        if 'server' in cfg and exe.is_file() and config.exe_sha256(exe) not in cfg['qualified_exe_sha256']:
+            out.append(('WARN', 'server.qualified', 'server mode presses Play through input injection and needs a '
+                                                    'qualified game build: run tools/qualify.py with any stock module '
+                                                    'first (<nwn_root>/data/mod/*.mod)'))
         comp = cfg['script_compiler']
         if not (Path(comp).is_file() or shutil.which(comp)):
             out.append(('FAIL', 'script_compiler', f'not found: {comp}'))
         else:
             ok, line = answers([comp, '--help'])
             out.append(('PASS' if ok else 'FAIL', 'script_compiler', f'{comp}: {line}'))
-    v = sys.version_info
-    out.append(('PASS' if v >= (3, 8) else 'FAIL', 'python', f'{v.major}.{v.minor}.{v.micro} (want 3.8 or newer)'))
+    v, bits = sys.version_info, 64 if sys.maxsize > 2 ** 32 else 32
+    out.append(('PASS' if v >= (3, 10) and bits == 64 else 'FAIL', 'python',
+                f'{v[0]}.{v[1]}.{v[2]} {bits}-bit (want 64-bit 3.10 or newer: injector and MCP server)'))
     for mod, use in (('PIL', 'Pillow: click_marks and shot tools'), ('psutil', 'psutil: process checks')):
         out.append(('PASS' if importlib.util.find_spec(mod) else 'WARN', mod, use))
+    try:
+        import mcp  # noqa: F401
+        out.append(('PASS', 'mcp', 'mcp: the MCP server can start'))
+    except ImportError:
+        out.append(('WARN', 'mcp', 'not importable: the command lines work, the MCP server will not start '
+                                   '(pip install -r requirements.txt)'))
     verdict, detail = check_path_python()
     out.append((verdict, 'path_python', detail))
     ps = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -178,7 +224,8 @@ def check_server(srv):
     for key in ('character', 'cdkey'):
         if key in srv:
             ok = Path(srv[key]).is_file()
-            out.append(('PASS' if ok else 'FAIL', f'server.{key}', f'{srv[key]}{"" if ok else " not found"}'))
+            shown = 'set' if key == 'cdkey' else srv[key]   # never print where the CD key file is
+            out.append(('PASS' if ok else 'FAIL', f'server.{key}', f'{shown}{"" if ok else " not found"}'))
     for log in srv['logs']:
         try:
             with open(log, 'rb') as f:

@@ -10,7 +10,7 @@ windows, a stock signpost `plc_signpost` and commoner `nw_commale` near the play
 ## Run
 
 ```
-powershell -ExecutionPolicy Bypass -File suites/capability/run_suite.ps1 -Module <src.mod> [-Clicks sdl|dry] [-Profile capability]
+powershell -ExecutionPolicy Bypass -File suites/capability/run_suite.ps1 -Module <src.mod> [-Clicks sdl|dry] [-Profile capability] [-Timeout 600] [-Out <dir>]
 ```
 
 `-Clicks sdl` (default) needs a qualified game exe (`python tools/qualify.py`); only it rewrites the committed matrix
@@ -33,16 +33,14 @@ first guesses for 1280x960 at UI scale 1.0, in one marked constants block per fi
 
 ## Reading the matrix
 
-| State | Meaning |
-|---|---|
-| PASS | input sent and its effect read back by script (event or bind value, position, chat text) |
-| FAIL | the suite could not set up the check (window or object not made): fix the suite, not a capability gap |
-| UNSUPPORTED | precondition fine, input sent, no effect; the note says what was sent |
-| SHOT_ONLY | no readback exists (tooltip, wheel zoom, Escape menu): open the click frames |
-| NOT_RUN | skipped, no result in the log, or a dry run (a dry run sends no input, so it proves nothing) |
+The result words (PASS, FAIL, UNSUPPORTED, SHOT_ONLY, NOT_RUN) are defined once, at the end of the matrix
+(`gen_caps.py` writes them). Examples: the tooltip and wheel zoom are SHOT_ONLY; the Escape menu is NOT_RUN (skipped:
+it pauses a single-player game and the bot with it).
 
-The matrix holds the game exe sha256 it was made for; a new game build needs a new run. UNSUPPORTED can also mean a
-wrong screen point: check the `click_<id>_<name>_before.png` frame before calling it a gap.
+The header names the setup the matrix is proven for: game exe sha256 and version, UI scale, window size, display scale,
+single-player. `run_suite.ps1` takes them from the runner output, the exe and `tools/doctor.py`. Server mode is not
+part of the suite. Another build or setup needs a new run. UNSUPPORTED can also mean a wrong screen point: check the
+`click_<id>_<name>_before.png` frame before calling it a gap.
 
 ## Adding a capability
 

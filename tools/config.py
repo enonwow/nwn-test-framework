@@ -4,11 +4,14 @@ Usage: python tools/config.py [--config <file>]
 Prints the resolved configuration as JSON (relative profiles_dir / runs_dir and server paths resolved against
 the folder of the config file; server.password shown as ***, server.cdkey only as set).
 Exit code: 0 = valid, 2 = missing or invalid (the message names the key).
+runs_dir and profiles_dir: not a drive root, not equal to or inside each other, no overlap with nwn_home or nwn_root.
 The optional "server" block (runner/run.ps1 -Server) is checked too (server_problem).
-Library: load(path=None) -> dict, game_exe(cfg) -> Path, exe_sha256(path) -> str, server_problem(block) -> str, ConfigError.
+Library: load(path=None) -> dict, game_exe(cfg) -> Path, exe_sha256(path) -> str, server_problem(block) -> str,
+  dirs_problem(cfg) -> str, ConfigError.
 """
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -50,6 +53,9 @@ def load(path=None):
     for key in ('profiles_dir', 'runs_dir'):
         if not Path(cfg[key]).is_absolute():
             cfg[key] = str((path.parent / cfg[key]).resolve())
+    bad = dirs_problem(cfg)
+    if bad:
+        raise ConfigError(f'config key invalid: {bad} in {path} ({HINT})')
     if 'server' in cfg:
         bad = server_problem(cfg['server'])
         if bad:
@@ -60,6 +66,29 @@ def load(path=None):
                 srv[key] = _from(path, srv[key])
         srv['logs'] = [_from(path, log) for log in srv['logs']]
     return cfg
+
+
+def _inside(a, b):
+    """True when folder a is folder b or below it (case and slash style ignored on Windows; abspath drops trailing
+    dots and spaces like the file system does)."""
+    a, b = (os.path.normcase(os.path.abspath(x)).rstrip('\\/') for x in (a, b))
+    return a == b or a.startswith(b + os.sep)
+
+
+def dirs_problem(cfg):
+    """'' when runs_dir and profiles_dir are safe to empty folders in, else '<key>: <what is wrong>'. The runner empties
+    run folders under runs_dir and profile state under profiles_dir: neither may be a drive root, overlap the other one
+    or overlap the game folders."""
+    for key in ('runs_dir', 'profiles_dir'):
+        p = Path(os.path.abspath(cfg[key]))
+        if p.parent == p:
+            return f'{key}: a drive root ({p}); want a folder of its own'
+        for game in ('nwn_home', 'nwn_root'):
+            if _inside(cfg[key], cfg[game]) or _inside(cfg[game], cfg[key]):
+                return f'{key}: overlaps {game} ({cfg[game]}); want a folder outside the game folders'
+    if _inside(cfg['runs_dir'], cfg['profiles_dir']) or _inside(cfg['profiles_dir'], cfg['runs_dir']):
+        return 'runs_dir: equal to profiles_dir or one inside the other; want two separate folders'
+    return ''
 
 
 def _from(cfg_path, value):

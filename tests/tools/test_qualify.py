@@ -37,7 +37,7 @@ class Qualify(unittest.TestCase):
         self.cfg.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
         return self.cfg.read_bytes()
 
-    def go(self, build=0, run=0, result=0):
+    def go(self, build=0, run=0, result=0, module=None):
         def fake(cmd, capture_output, text, env):
             self.calls.append((cmd, env))
             name = cmd[2] if cmd[0] != 'powershell' else 'run.ps1'
@@ -46,7 +46,7 @@ class Qualify(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(qualify.config, 'default_path', return_value=self.cfg), \
                 mock.patch.object(qualify.subprocess, 'run', side_effect=fake), contextlib.redirect_stdout(out):
-            code = qualify.main(['qualify', '--module', str(self.mod)])
+            code = qualify.main(['qualify', '--module', *(module or [str(self.mod)])])
         return code, out.getvalue()
 
     # FAILS WHEN: a listed build is run again or not reported as already listed
@@ -88,12 +88,33 @@ class Qualify(unittest.TestCase):
         self.assertIn('QUALIFY FAIL bot result: RESULT FAIL', out)
         self.assertEqual(self.cfg.read_bytes(), before)
 
-    # FAILS WHEN: a missing --module is not a usage error
+    # FAILS WHEN: a missing --module is not a usage error, or the message does not say what a stock module is and
+    # where the game keeps them
     def test_usage(self):
         self.write_cfg([])
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(qualify.main(['qualify']), 2)
-            self.assertEqual(qualify.main(['qualify', '--module', str(self.tmp / 'none.mod')]), 2)
+        (self.tmp / 'game' / 'data' / 'mod').mkdir(parents=True)
+        (self.tmp / 'game' / 'data' / 'mod' / 'Stock One.mod').write_bytes(b'MOD ')
+        for args in ([], ['--module'], ['--module', str(self.tmp / 'none.mod')]):
+            with contextlib.redirect_stdout(io.StringIO()) as out,                     mock.patch.object(qualify.config, 'default_path', return_value=self.cfg):
+                self.assertEqual(qualify.main(['qualify', *args]), 2, args)
+            self.assertIn('<nwn_root>/data/mod/', out.getvalue())
+            self.assertIn('Stock One.mod', out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(qualify.main(['qualify', '--help']), 0)
+        self.assertIn('data/mod', out.getvalue())
+
+    # FAILS WHEN: a module path with spaces (stock modules have them) is refused, quoted (one word) or not (split)
+    def test_module_path_with_spaces(self):
+        spaced = self.tmp / 'data mod' / 'Contest Of Champions.mod'
+        spaced.parent.mkdir()
+        spaced.write_bytes(b'MOD ')
+        for module in ([str(spaced)], str(spaced).split(' ')):
+            self.write_cfg([])
+            self.calls = []
+            code, out = self.go(module=module)
+            self.assertEqual(code, 0, out)
+            build = self.calls[0][0]
+            self.assertEqual(str(spaced), str(build[build.index('--module') + 1]))
 
 
 if __name__ == '__main__':

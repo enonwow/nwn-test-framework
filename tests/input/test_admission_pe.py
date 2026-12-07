@@ -142,14 +142,14 @@ class JournalAdmission(unittest.TestCase):
     def test_pending_same_process(self):
         with self.assertRaises(ValueError) as cm:
             sdl_admission.admit_journal({'identity': self.ME, 'state': 'pending'}, self.ME, 'r9')
-        self.assertEqual('virtual_sdl_previous_outcome_unknown_restart_owned_client', str(cm.exception))
+        self.assertTrue(str(cm.exception).startswith('virtual_sdl_previous_outcome_unknown_restart_owned_client: '))
 
     def test_pending_other_process(self):
-        prev = {'identity': {'pid': 7, 'created_at_ns': '2'}, 'state': 'pending'}
-        with mock.patch('psutil.pid_exists', return_value=True), self.assertRaises(ValueError) as cm:
+        prev = {'identity': {'pid': 7, 'created_at_ns': '2000000000'}, 'state': 'pending'}
+        with mock.patch.object(sdl_admission, 'alive', return_value=True), self.assertRaises(ValueError) as cm:
             sdl_admission.admit_journal(prev, self.ME, 'r1')
-        self.assertEqual('virtual_sdl_previous_process_must_be_closed', str(cm.exception))
-        with mock.patch('psutil.pid_exists', return_value=False):
+        self.assertTrue(str(cm.exception).startswith('virtual_sdl_previous_process_must_be_closed: '))
+        with mock.patch.object(sdl_admission, 'alive', return_value=False):
             self.assertEqual([], sdl_admission.admit_journal(prev, self.ME, 'r1'))
 
     def test_request_id(self):
@@ -207,7 +207,7 @@ class Dispatch(unittest.TestCase):
     # batch, or a failure does not report submitted / outcome correctly
     class Remote:
         def __init__(self, _snap, _data, push=1):
-            self.window_pointer, self.pending, self.events, self.push = 1, [], [], push
+            self.window_pointer, self.pending, self.events, self.push, self.deadline = 1, [], [], push, 0.0
 
         def call(self, name, arg, buffer=None):
             if name == 'SDL_GetWindowID':
@@ -239,6 +239,14 @@ class Dispatch(unittest.TestCase):
             self.run_dispatch({'action': 'key', 'x': 5, 'y': 6, 'key': 'Return'}, lambda s: None)
         self.assertEqual(('virtual_sdl_identity_or_geometry_changed', False), (str(cm.exception), cm.exception.submitted))
         self.assertEqual('not_started', cm.exception.receipt['outcome'])
+
+    # FAILS WHEN: a request refused before the first event (outside the client, seen in game) reports submitted
+    # unknown instead of False
+    def test_refused_before_events(self):
+        with self.assertRaises(ValueError) as cm:
+            self.run_dispatch({'action': 'click', 'x': 5000, 'y': 5000}, lambda s: s)
+        self.assertEqual(('virtual_sdl_outside_client', False, 'not_started'),
+                         (str(cm.exception), cm.exception.submitted, cm.exception.receipt['outcome']))
 
     # FAILS WHEN: a window action does not queue window events for the client's own window first and then one
     # move to x, y (server mode: the character list acts on them), or queues a button event
